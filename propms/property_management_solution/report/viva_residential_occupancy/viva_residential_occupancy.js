@@ -6,6 +6,17 @@ function viva_options(values) {
 	};
 }
 
+function viva_marketing_statuses(txt) {
+	return frappe.db
+		.get_list("Property Status", {
+			fields: ["name"],
+			filters: txt ? { name: ["like", "%" + txt + "%"] } : {},
+			order_by: "name asc",
+			limit_page_length: 50,
+		})
+		.then((rows) => rows.map((row) => ({ value: row.name, description: "" })));
+}
+
 function viva_label_pie(chart) {
 	if (!chart || chart.type !== "pie" || !chart.state || !chart.drawArea || !chart.center) {
 		return;
@@ -100,6 +111,12 @@ frappe.query_reports["VIVA Residential Occupancy"] = {
 			label: __("Status"),
 			fieldtype: "MultiSelectList",
 			get_data: viva_options(VIVA_RESIDENTIAL_STATUSES),
+		},
+		{
+			fieldname: "marketing_status",
+			label: __("Marketing Status"),
+			fieldtype: "MultiSelectList",
+			get_data: viva_marketing_statuses,
 		},
 		{
 			fieldname: "lease_customer",

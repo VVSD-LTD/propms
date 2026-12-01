@@ -11,6 +11,7 @@ from propms.property_management_solution.report.viva_report_data import (
 COLUMN_FILTERS = (
 	("exact", "property", "property"),
 	("multi", "occupancy_status", "occupancy_status"),
+	("multi", "marketing_status", "marketing_status"),
 	("exact", "lease_customer", "lease_customer"),
 	("exact", "lease_name", "lease_name"),
 	("date", "lease_start_date", "lease_start_date"),
@@ -31,6 +32,7 @@ def area_records():
 				"lease_builtup": row.lease_builtup,
 				"lease_carpet": row.lease_carpet,
 				"occupancy_status": status,
+				"marketing_status": row.marketing_status,
 				"lease_customer": None if status == "Empty" else row.lease_customer or row.unit_owner,
 				"lease_name": None if status == "Empty" else row.lease_name,
 				"lease_start_date": None if status == "Empty" else row.lease_start_date,
@@ -78,6 +80,7 @@ def _columns():
 		# column("lease_builtup", "Lease Built Up", "Float", width=130),
 		# column("lease_carpet", "Lease Carpet", "Float", width=120),
 		column("occupancy_status", "Status", width=150),
+		column("marketing_status", "Marketing Status", "Link", "Property Status", 150),
 		column("lease_customer", "Lease Customer", "Link", "Customer", 220),
 		column("lease_name", "Lease Name", "Link", "Lease", 160),
 		column("lease_start_date", "Lease Start Date", "Date", width=130),

@@ -6,6 +6,17 @@ function viva_options(values) {
 	};
 }
 
+function viva_marketing_statuses(txt) {
+	return frappe.db
+		.get_list("Property Status", {
+			fields: ["name"],
+			filters: txt ? { name: ["like", "%" + txt + "%"] } : {},
+			order_by: "name asc",
+			limit_page_length: 50,
+		})
+		.then((rows) => rows.map((row) => ({ value: row.name, description: "" })));
+}
+
 function viva_download(report_name, file_format) {
 	open_url_post(
 		"/api/method/propms.property_management_solution.report.viva_report_export.download_viva_report",
@@ -81,6 +92,12 @@ frappe.query_reports["VIVA Tenant Contacts"] = {
 				"Ownership-Leased",
 				"Ownership Empty",
 			]),
+		},
+		{
+			fieldname: "marketing_status",
+			label: __("Marketing Status"),
+			fieldtype: "MultiSelectList",
+			get_data: viva_marketing_statuses,
 		},
 		{
 			fieldname: "email",

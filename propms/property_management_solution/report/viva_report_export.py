@@ -45,7 +45,7 @@ from propms.property_management_solution.report.viva_residential_occupancy.viva_
 	residential_records,
 )
 from propms.property_management_solution.report.viva_tenant_contacts.viva_tenant_contacts import (
-	COMMERCIAL_FILTERS,
+	COMMERCIAL_FILTERS as CONTACT_COMMERCIAL_FILTERS,
 	RESIDENTIAL_FILTERS as CONTACT_RESIDENTIAL_FILTERS,
 	contact_records,
 )
@@ -66,6 +66,7 @@ COMMERCIAL_HEADERS = [
 	("property", "Property"),
 	("unit_owner", "Property Owner"),
 	("occupancy_status", "Status"),
+	("marketing_status", "Marketing Status"),
 	("lease_customer", "Lease Customer"),
 	("lease_name", "Lease Name"),
 	("lease_start_date", "Lease Start Date"),
@@ -78,6 +79,7 @@ RESIDENTIAL_HEADERS = [
 	("bedroom", "BHK"),
 	("portfolio", "Portfolio"),
 	("occupancy_status", "Status"),
+	("marketing_status", "Marketing Status"),
 	("lease_customer", "Lease Customer"),
 	("lease_name", "Lease Name"),
 	("lease_start_date", "Lease Start Date"),
@@ -90,6 +92,7 @@ AREA_HEADERS = [
 	("builtup_area", "Built Up"),
 	("carpet_area", "Carpet"),
 	("occupancy_status", "Status"),
+	("marketing_status", "Marketing Status"),
 	("lease_customer", "Lease Customer"),
 	("lease_name", "Lease Name"),
 	("lease_start_date", "Lease Start Date"),
@@ -99,6 +102,7 @@ CONTACT_COMMERCIAL_HEADERS = [
 	("sn", "S/N"),
 	("property_group", "Type"),
 	("property", "Property"),
+	("marketing_status", "Marketing Status"),
 	("tenant_label", "Tenant"),
 	("email", "Email"),
 	("phone", "Phone Number"),
@@ -109,6 +113,7 @@ CONTACT_COMMERCIAL_HEADERS = [
 CONTACT_RESIDENTIAL_HEADERS = [
 	("sn", "S/N"),
 	("property", "Property"),
+	("marketing_status", "Marketing Status"),
 	("unit_owner", "Property Owner"),
 	("bedroom", "BHK"),
 	("tenant_label", "Tenant Name"),
@@ -125,6 +130,7 @@ APARTMENT_HEADERS = [
 	("unit_owner", "Property Owner"),
 	("lessee", "Lessee"),
 	("occupancy_status", "Status"),
+	("marketing_status", "Marketing Status"),
 	("portfolio", "Portfolio"),
 	("lease_name", "Lease Name"),
 	("lease_start_date", "Lease Start Date"),
@@ -400,7 +406,7 @@ def _contact_sheets(filters):
 	sheets = []
 	if not chosen or chosen == "Commercial":
 		commercial = number_rows(
-			[row for row in contact_records("Commercial") if keep_row(row, filters, COMMERCIAL_FILTERS)]
+			[row for row in contact_records("Commercial") if keep_row(row, filters, CONTACT_COMMERCIAL_FILTERS)]
 		)
 		if chosen == "Commercial" or not narrowed or commercial:
 			sheets.append({"title": "COMMERCIAL", "headers": CONTACT_COMMERCIAL_HEADERS, "rows": commercial})
@@ -636,6 +642,7 @@ _COL_CHARS = {
 	"property_group": 14,
 	"floor": 14,
 	"occupancy_status": 18,
+	"marketing_status": 18,
 	"property": 20,
 	"unit_owner": 22,
 	"lease_customer": 20,
