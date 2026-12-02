@@ -73,7 +73,7 @@ const VIVA_RESIDENTIAL_STATUSES = [
 	"Vasta Empty",
 	"RedCross-Leased- Customer",
 	"RedCross Empty",
-	"Ownership-Self Staying",
+	"Viva - Self Staying",
 	"Ownership-Leased",
 	"Ownership Empty",
 ];

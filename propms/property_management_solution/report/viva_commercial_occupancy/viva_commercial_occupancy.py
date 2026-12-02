@@ -56,7 +56,7 @@ def execute(filters=None):
 	counts = count_by(data, "occupancy_status")
 	chart = _chart(filters, data, counts)
 	cards = percent_cards("Properties", counts, COMMERCIAL_STATUSES)
-	message = "Commercial offices and warehouses. Status uses the current Active lease. A unit with no lease that VIVA keeps as common area is Leased-Internal."
+	message = "Commercial offices and warehouses. An Active lease is Leased-Customer. Leased-Internal is a property whose status is Self Staying - Viva or Self Staying - Vasta."
 	return _columns(), data, message, chart, cards
 
 

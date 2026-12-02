@@ -5,17 +5,18 @@ from propms.property_management_solution.report.viva_report_data import (
 	load_rows,
 	percent_cards,
 	pie_chart,
+	RESIDENTIAL_SELF_STAYING_LABEL,
 	residential_properties,
 	residential_status,
 )
 
 PORTFOLIO_STATUSES = {
-	"Virgin Plaza": ("Viva-Leased -Customer", "Viva Empty"),
-	"Vasta": ("Vasta-Leased- Customer", "Vasta Empty"),
-	"RedCross": ("RedCross-Leased- Customer", "RedCross Empty"),
-	"Investor": ("Ownership-Self Staying", "Ownership-Leased", "Ownership Empty"),
+	"Virgin Plaza": ("Viva-Leased -Customer", RESIDENTIAL_SELF_STAYING_LABEL, "Viva Empty"),
+	"Vasta": ("Vasta-Leased- Customer", RESIDENTIAL_SELF_STAYING_LABEL, "Vasta Empty"),
+	"RedCross": ("RedCross-Leased- Customer", RESIDENTIAL_SELF_STAYING_LABEL, "RedCross Empty"),
+	"Investor": ("Ownership-Leased", RESIDENTIAL_SELF_STAYING_LABEL, "Ownership Empty"),
 }
-ALL_STATUSES = tuple(status for statuses in PORTFOLIO_STATUSES.values() for status in statuses)
+ALL_STATUSES = tuple(dict.fromkeys(status for statuses in PORTFOLIO_STATUSES.values() for status in statuses))
 
 COLUMN_FILTERS = (
 	("exact", "property", "property"),
@@ -66,7 +67,7 @@ def execute(filters=None):
 	cards = percent_cards("Apartments", counts, order)
 	message = (
 		"Residential apartments by owner portfolio. "
-		"Investor units occupied by the owner are Ownership-Self Staying. "
+		"Viva - Self Staying is a unit whose Property status is Self Staying. "
 		"A managed unit with no Active lease is Empty."
 	)
 	return _columns(), data, message, chart, cards

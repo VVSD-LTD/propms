@@ -88,7 +88,7 @@ frappe.query_reports["VIVA Tenant Contacts"] = {
 				"Vasta Empty",
 				"RedCross-Leased- Customer",
 				"RedCross Empty",
-				"Ownership-Self Staying",
+				"Viva - Self Staying",
 				"Ownership-Leased",
 				"Ownership Empty",
 			]),
