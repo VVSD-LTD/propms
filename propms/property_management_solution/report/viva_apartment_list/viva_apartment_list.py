@@ -64,7 +64,7 @@ def _columns():
 		column("bedroom", "BHK", "Int", width=70),
 		column("unit_owner", "Property Owner", "Link", "Customer", 260),
 		column("lessee", "Lessee", width=240),
-		column("occupancy_status", "Status", width=190),
+		column("occupancy_status", "Status", width=220),
 		column("marketing_status", "Marketing Status", "Link", "Property Status", 150),
 		column("portfolio", "Portfolio", width=120),
 		column("lease_name", "Lease Name", "Link", "Lease", 160),

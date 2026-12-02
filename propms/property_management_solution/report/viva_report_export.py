@@ -503,8 +503,10 @@ def _write_sheet(workbook, sheet):
 			if key in ("builtup_area", "carpet_area"):
 				cell.number_format = "#,##0.00"
 		worksheet.row_dimensions[row_index].height = 18
-	for col_index, (_key, label) in enumerate(headers, start=1):
-		worksheet.column_dimensions[_column_letter(col_index)].width = max(14, min(len(label) + 6, 32))
+	for col_index, (key, label) in enumerate(headers, start=1):
+		worksheet.column_dimensions[_column_letter(col_index)].width = max(
+			14, min(max(len(label) + 6, _COL_CHARS.get(key, 14)), 36)
+		)
 	worksheet.auto_filter.ref = f"A1:{_column_letter(len(headers))}{max(len(sheet['rows']) + 1, 1)}"
 	worksheet.freeze_panes = "A2"
 	worksheet.page_setup.orientation = "landscape"
@@ -641,7 +643,7 @@ _COL_CHARS = {
 	"portfolio": 14,
 	"property_group": 14,
 	"floor": 14,
-	"occupancy_status": 18,
+	"occupancy_status": 26,
 	"marketing_status": 18,
 	"property": 20,
 	"unit_owner": 22,

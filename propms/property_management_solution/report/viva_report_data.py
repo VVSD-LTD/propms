@@ -23,7 +23,12 @@ COMMERCIAL_SELF_STAYING = (
 	"self staying - vasta",
 )
 RESIDENTIAL_SELF_STAYING = ("self occupied", "self staying")
-RESIDENTIAL_SELF_STAYING_LABEL = "Viva - Self Staying"
+SELF_STAYING_LABELS = {
+	"Virgin Plaza": "Viva - Self Staying",
+	"Vasta": "Vasta - Self Staying",
+	"RedCross": "RedCross - Self Staying",
+	"Investor": "Ownership - Self Staying",
+}
 COMMERCIAL_STATUSES = ("Leased-Customer", "Leased-Internal", "Empty")
 
 PIE_COLORS = [
@@ -274,13 +279,13 @@ def commercial_status(prop):
 
 def residential_status(prop):
 	customer = prop.lease_customer
-	if (prop.status or "").strip().lower() in RESIDENTIAL_SELF_STAYING:
-		return RESIDENTIAL_SELF_STAYING_LABEL
+	if (prop.status or "").strip().lower() in RESIDENTIAL_SELF_STAYING or _is_self_lease(prop):
+		return SELF_STAYING_LABELS.get(prop.portfolio, SELF_STAYING_LABELS["Investor"])
 	if prop.portfolio == "Investor":
 		if not customer:
 			return "Ownership Empty"
 		return "Ownership-Leased"
-	if not customer or _is_internal_customer(customer):
+	if not customer:
 		return {
 			"Virgin Plaza": "Viva Empty",
 			"Vasta": "Vasta Empty",
@@ -343,9 +348,32 @@ def _is_commercial_unit(prop):
 	return True
 
 
-def _is_internal_customer(customer):
-	text = (customer or "").strip().lower()
-	return "virgin plaza" in text or "viva towers" in text
+def _owner_side(name):
+	text = (name or "").strip().lower()
+	if "virgin plaza" in text or "viva towers" in text:
+		return "viva"
+	if text.startswith("vasta properties") or text.startswith("vasta "):
+		return "vasta"
+	compact = text.replace(" ", "")
+	if "redcross" in compact or "red cross" in text:
+		return "redcross"
+	return None
+
+
+def _party_name(name):
+	return " ".join((name or "").split()).lower()
+
+
+def _is_self_lease(prop):
+	"""An Active lease taken by the company or person that owns the unit."""
+	customer = _party_name(prop.lease_customer)
+	owner = _party_name(prop.unit_owner)
+	if not customer or not owner:
+		return False
+	if customer == owner:
+		return True
+	customer_side = _owner_side(customer)
+	return bool(customer_side and customer_side == _owner_side(owner))
 
 
 def _customer_contacts():

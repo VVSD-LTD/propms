@@ -5,16 +5,16 @@ from propms.property_management_solution.report.viva_report_data import (
 	load_rows,
 	percent_cards,
 	pie_chart,
-	RESIDENTIAL_SELF_STAYING_LABEL,
+	SELF_STAYING_LABELS,
 	residential_properties,
 	residential_status,
 )
 
 PORTFOLIO_STATUSES = {
-	"Virgin Plaza": ("Viva-Leased -Customer", RESIDENTIAL_SELF_STAYING_LABEL, "Viva Empty"),
-	"Vasta": ("Vasta-Leased- Customer", RESIDENTIAL_SELF_STAYING_LABEL, "Vasta Empty"),
-	"RedCross": ("RedCross-Leased- Customer", RESIDENTIAL_SELF_STAYING_LABEL, "RedCross Empty"),
-	"Investor": ("Ownership-Leased", RESIDENTIAL_SELF_STAYING_LABEL, "Ownership Empty"),
+	"Virgin Plaza": ("Viva-Leased -Customer", SELF_STAYING_LABELS["Virgin Plaza"], "Viva Empty"),
+	"Vasta": ("Vasta-Leased- Customer", SELF_STAYING_LABELS["Vasta"], "Vasta Empty"),
+	"RedCross": ("RedCross-Leased- Customer", SELF_STAYING_LABELS["RedCross"], "RedCross Empty"),
+	"Investor": ("Ownership-Leased", SELF_STAYING_LABELS["Investor"], "Ownership Empty"),
 }
 ALL_STATUSES = tuple(dict.fromkeys(status for statuses in PORTFOLIO_STATUSES.values() for status in statuses))
 
@@ -67,8 +67,10 @@ def execute(filters=None):
 	cards = percent_cards("Apartments", counts, order)
 	message = (
 		"Residential apartments by owner portfolio. "
-		"Viva - Self Staying is a unit whose Property status is Self Occupied or Self Staying. "
-		"A managed unit with no Active lease is Empty."
+		"Self Staying follows the portfolio: Viva - Self Staying, Vasta - Self Staying, "
+		"RedCross - Self Staying, or Ownership - Self Staying. "
+		"It is a unit with Property status Self Occupied or Self Staying, or an Active lease taken by the unit owner. "
+		"A unit with no Active lease is Empty."
 	)
 	return _columns(), data, message, chart, cards
 
@@ -79,7 +81,7 @@ def _columns():
 		column("unit_owner", "Property Owner", "Link", "Customer", 240),
 		column("bedroom", "BHK", "Int", width=70),
 		column("portfolio", "Portfolio", width=120),
-		column("occupancy_status", "Status", width=190),
+		column("occupancy_status", "Status", width=220),
 		column("marketing_status", "Marketing Status", "Link", "Property Status", 150),
 		column("lease_customer", "Lease Customer", "Link", "Customer", 220),
 		column("lease_name", "Lease Name", "Link", "Lease", 160),

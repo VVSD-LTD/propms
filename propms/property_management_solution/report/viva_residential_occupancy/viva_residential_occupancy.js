@@ -68,13 +68,16 @@ function viva_download(report_name, file_format) {
 
 const VIVA_RESIDENTIAL_STATUSES = [
 	"Viva-Leased -Customer",
+	"Viva - Self Staying",
 	"Viva Empty",
 	"Vasta-Leased- Customer",
+	"Vasta - Self Staying",
 	"Vasta Empty",
 	"RedCross-Leased- Customer",
+	"RedCross - Self Staying",
 	"RedCross Empty",
-	"Viva - Self Staying",
 	"Ownership-Leased",
+	"Ownership - Self Staying",
 	"Ownership Empty",
 ];
 
