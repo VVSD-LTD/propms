@@ -67,7 +67,7 @@ def execute(filters=None):
 	cards = percent_cards("Apartments", counts, order)
 	message = (
 		"Residential apartments by owner portfolio. "
-		"Viva - Self Staying is a unit whose Property status is Self Staying. "
+		"Viva - Self Staying is a unit whose Property status is Self Occupied or Self Staying. "
 		"A managed unit with no Active lease is Empty."
 	)
 	return _columns(), data, message, chart, cards

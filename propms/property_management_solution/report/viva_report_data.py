@@ -15,9 +15,14 @@ MANAGED_OWNERS = {
 
 PORTFOLIO_ORDER = ("Virgin Plaza", "Vasta", "RedCross", "Investor")
 COMMERCIAL_GROUPS = ("Warehouse", "Ground Floor", "First Floor", "Second Floor", "Other")
-# One code path serves both sites. Either Property status is Leased-Internal.
-COMMERCIAL_SELF_STAYING = ("Self Staying - Viva", "Self Staying - Vasta")
-RESIDENTIAL_SELF_STAYING = "Self Staying"
+# Property Status names on the Viva and Vasta sites. Compared case-insensitively.
+COMMERCIAL_SELF_STAYING = (
+	"self occupied - viva",
+	"self occupied - vasta",
+	"self staying - viva",
+	"self staying - vasta",
+)
+RESIDENTIAL_SELF_STAYING = ("self occupied", "self staying")
 RESIDENTIAL_SELF_STAYING_LABEL = "Viva - Self Staying"
 COMMERCIAL_STATUSES = ("Leased-Customer", "Leased-Internal", "Empty")
 
@@ -259,7 +264,7 @@ def residential_properties(rows):
 
 
 def commercial_status(prop):
-	status = prop.status or ""
+	status = (prop.status or "").strip().lower()
 	if status in COMMERCIAL_SELF_STAYING:
 		return "Leased-Internal"
 	if prop.lease_customer:
@@ -269,7 +274,7 @@ def commercial_status(prop):
 
 def residential_status(prop):
 	customer = prop.lease_customer
-	if (prop.status or "") == RESIDENTIAL_SELF_STAYING:
+	if (prop.status or "").strip().lower() in RESIDENTIAL_SELF_STAYING:
 		return RESIDENTIAL_SELF_STAYING_LABEL
 	if prop.portfolio == "Investor":
 		if not customer:
