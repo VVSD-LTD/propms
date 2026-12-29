@@ -15,6 +15,20 @@ MANAGED_OWNERS = {
 
 PORTFOLIO_ORDER = ("Virgin Plaza", "Vasta", "RedCross", "Investor")
 COMMERCIAL_GROUPS = ("Warehouse", "Ground Floor", "First Floor", "Second Floor", "Other")
+# Property Status names on the Viva and Vasta sites. Compared case-insensitively.
+COMMERCIAL_SELF_STAYING = (
+	"self occupied - viva",
+	"self occupied - vasta",
+	"self staying - viva",
+	"self staying - vasta",
+)
+RESIDENTIAL_SELF_STAYING = ("self occupied", "self staying")
+SELF_STAYING_LABELS = {
+	"Virgin Plaza": "Viva - Self Staying",
+	"Vasta": "Vasta - Self Staying",
+	"RedCross": "RedCross - Self Staying",
+	"Investor": "Ownership - Self Staying",
+}
 COMMERCIAL_STATUSES = ("Leased-Customer", "Leased-Internal", "Empty")
 
 PIE_COLORS = [
@@ -28,24 +42,6 @@ PIE_COLORS = [
 	"#6c757d",
 	"#d63384",
 ]
-
-_NAME_STOP = {
-	"LTD",
-	"LIMITED",
-	"USD",
-	"MR",
-	"MRS",
-	"MS",
-	"AND",
-	"THE",
-	"CO",
-	"COMPANY",
-	"PLC",
-	"PRIVATE",
-	"PUBLIC",
-	"TZS",
-	"TSHS",
-}
 
 
 def column(fieldname, label, fieldtype="Data", options=None, width=140):
@@ -273,25 +269,23 @@ def residential_properties(rows):
 
 
 def commercial_status(prop):
-	customer = prop.lease_customer
-	if customer:
-		if _is_internal_customer(customer):
-			return "Leased-Internal"
-		return "Leased-Customer"
-	if (prop.status or "") == "Common Area (Not for lease)":
+	status = (prop.status or "").strip().lower()
+	if status in COMMERCIAL_SELF_STAYING:
 		return "Leased-Internal"
+	if prop.lease_customer:
+		return "Leased-Customer"
 	return "Empty"
 
 
 def residential_status(prop):
 	customer = prop.lease_customer
+	if (prop.status or "").strip().lower() in RESIDENTIAL_SELF_STAYING or _is_self_lease(prop):
+		return SELF_STAYING_LABELS.get(prop.portfolio, SELF_STAYING_LABELS["Investor"])
 	if prop.portfolio == "Investor":
 		if not customer:
 			return "Ownership Empty"
-		if same_party(customer, prop.unit_owner):
-			return "Ownership-Self Staying"
 		return "Ownership-Leased"
-	if not customer or _is_internal_customer(customer):
+	if not customer:
 		return {
 			"Virgin Plaza": "Viva Empty",
 			"Vasta": "Vasta Empty",
@@ -333,22 +327,6 @@ def commercial_group(prop):
 	return "Other"
 
 
-def same_party(left, right):
-	left_tokens = _tokens(left)
-	right_tokens = _tokens(right)
-	if not left_tokens or not right_tokens:
-		return False
-	left_set, right_set = set(left_tokens), set(right_tokens)
-	if left_set == right_set:
-		return True
-	if left_set <= right_set or right_set <= left_set:
-		return min(len(left_set), len(right_set)) >= 2 or (
-			len(left_set) == 1 and len(right_set) == 1
-		)
-	shared = left_set & right_set
-	return len(shared) >= 2 and (len(shared) / min(len(left_set), len(right_set))) >= 0.6
-
-
 def count_by(rows, key):
 	counts = {}
 	for row in rows:
@@ -366,20 +344,36 @@ def _is_commercial_unit(prop):
 	if name.startswith("ALL PARKING"):
 		return False
 	if (prop.status or "") == "Common Area (Not for lease)":
-		# Offices and warehouses VIVA occupies itself are part of the occupancy list.
-		return name.startswith("W") or name in {"2.01", "2.05", "2.10"}
+		return False
 	return True
 
 
-def _is_internal_customer(customer):
-	text = (customer or "").strip().lower()
-	return "virgin plaza" in text or "viva towers" in text
+def _owner_side(name):
+	text = (name or "").strip().lower()
+	if "virgin plaza" in text or "viva towers" in text:
+		return "viva"
+	if text.startswith("vasta properties") or text.startswith("vasta "):
+		return "vasta"
+	compact = text.replace(" ", "")
+	if "redcross" in compact or "red cross" in text:
+		return "redcross"
+	return None
 
 
-def _tokens(value):
-	text = (value or "").upper().replace("&", " AND ")
-	cleaned = "".join(ch if ch.isalnum() else " " for ch in text)
-	return [part for part in cleaned.split() if part not in _NAME_STOP and len(part) > 1]
+def _party_name(name):
+	return " ".join((name or "").split()).lower()
+
+
+def _is_self_lease(prop):
+	"""An Active lease taken by the company or person that owns the unit."""
+	customer = _party_name(prop.lease_customer)
+	owner = _party_name(prop.unit_owner)
+	if not customer or not owner:
+		return False
+	if customer == owner:
+		return True
+	customer_side = _owner_side(customer)
+	return bool(customer_side and customer_side == _owner_side(owner))
 
 
 def _customer_contacts():

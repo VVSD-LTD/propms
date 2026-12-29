@@ -113,6 +113,27 @@ def get_columns(filters):
             "width": 150
         },
         {
+            "fieldname": "security_deposit_currency",
+            "label": "Security Deposit Currency",
+            "fieldtype": "Link",
+            "options": "Currency",
+            "width": 180,
+            "hidden": 1
+        },
+        {
+            "fieldname": "security_deposit",
+            "label": "Security Deposit Amount",
+            "fieldtype": "Currency",
+            "options": "security_deposit_currency",
+            "width": 190
+        },
+        {
+            "fieldname": "security_status",
+            "label": "Security Status",
+            "fieldtype": "Data",
+            "width": 180
+        },
+        {
             "fieldname": "remarks",
             "label": "Remarks",
             "fieldtype": "Small Text",
@@ -174,7 +195,10 @@ def get_active_properties_data(filters, property_type):
             l.lease_customer,
             l.customer AS pos_customer,
             l.start_date AS lease_start_date,
-            l.end_date AS lease_end_date
+            l.end_date AS lease_end_date,
+            l.security_deposit_currency,
+            l.security_deposit,
+            l.security_status
         FROM `tabProperty` p
         LEFT JOIN `tabLease` l ON l.property = p.name
             AND l.lease_status = 'Active'

@@ -5,23 +5,25 @@ from propms.property_management_solution.report.viva_report_data import (
 	load_rows,
 	percent_cards,
 	pie_chart,
+	SELF_STAYING_LABELS,
 	residential_properties,
 	residential_status,
 )
 
 PORTFOLIO_STATUSES = {
-	"Virgin Plaza": ("Viva-Leased -Customer", "Viva Empty"),
-	"Vasta": ("Vasta-Leased- Customer", "Vasta Empty"),
-	"RedCross": ("RedCross-Leased- Customer", "RedCross Empty"),
-	"Investor": ("Ownership-Self Staying", "Ownership-Leased", "Ownership Empty"),
+	"Virgin Plaza": ("Viva-Leased -Customer", SELF_STAYING_LABELS["Virgin Plaza"], "Viva Empty"),
+	"Vasta": ("Vasta-Leased- Customer", SELF_STAYING_LABELS["Vasta"], "Vasta Empty"),
+	"RedCross": ("RedCross-Leased- Customer", SELF_STAYING_LABELS["RedCross"], "RedCross Empty"),
+	"Investor": ("Ownership-Leased", SELF_STAYING_LABELS["Investor"], "Ownership Empty"),
 }
-ALL_STATUSES = tuple(status for statuses in PORTFOLIO_STATUSES.values() for status in statuses)
+ALL_STATUSES = tuple(dict.fromkeys(status for statuses in PORTFOLIO_STATUSES.values() for status in statuses))
 
 COLUMN_FILTERS = (
 	("exact", "property", "property"),
 	("exact", "unit_owner", "unit_owner"),
 	("multi", "bedroom", "bedroom"),
 	("multi", "occupancy_status", "occupancy_status"),
+	("multi", "marketing_status", "marketing_status"),
 	("exact", "lease_customer", "lease_customer"),
 	("exact", "lease_name", "lease_name"),
 	("date", "lease_start_date", "lease_start_date"),
@@ -37,6 +39,7 @@ def residential_records():
 			"bedroom": int(row.bedroom or 0),
 			"portfolio": row.portfolio,
 			"occupancy_status": residential_status(row),
+			"marketing_status": row.marketing_status,
 			"lease_customer": row.lease_customer,
 			"lease_name": row.lease_name,
 			"lease_start_date": row.lease_start_date,
@@ -64,8 +67,10 @@ def execute(filters=None):
 	cards = percent_cards("Apartments", counts, order)
 	message = (
 		"Residential apartments by owner portfolio. "
-		"Investor units occupied by the owner are Ownership-Self Staying. "
-		"A managed unit with no Active lease is Empty."
+		"Self Staying follows the portfolio: Viva - Self Staying, Vasta - Self Staying, "
+		"RedCross - Self Staying, or Ownership - Self Staying. "
+		"It is a unit with Property status Self Occupied or Self Staying, or an Active lease taken by the unit owner. "
+		"A unit with no Active lease is Empty."
 	)
 	return _columns(), data, message, chart, cards
 
@@ -76,7 +81,8 @@ def _columns():
 		column("unit_owner", "Property Owner", "Link", "Customer", 240),
 		column("bedroom", "BHK", "Int", width=70),
 		column("portfolio", "Portfolio", width=120),
-		column("occupancy_status", "Status", width=190),
+		column("occupancy_status", "Status", width=220),
+		column("marketing_status", "Marketing Status", "Link", "Property Status", 150),
 		column("lease_customer", "Lease Customer", "Link", "Customer", 220),
 		column("lease_name", "Lease Name", "Link", "Lease", 160),
 		column("lease_start_date", "Lease Start Date", "Date", width=130),

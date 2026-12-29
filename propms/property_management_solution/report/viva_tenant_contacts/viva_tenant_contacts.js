@@ -6,6 +6,17 @@ function viva_options(values) {
 	};
 }
 
+function viva_marketing_statuses(txt) {
+	return frappe.db
+		.get_list("Property Status", {
+			fields: ["name"],
+			filters: txt ? { name: ["like", "%" + txt + "%"] } : {},
+			order_by: "name asc",
+			limit_page_length: 50,
+		})
+		.then((rows) => rows.map((row) => ({ value: row.name, description: "" })));
+}
+
 function viva_download(report_name, file_format) {
 	open_url_post(
 		"/api/method/propms.property_management_solution.report.viva_report_export.download_viva_report",
@@ -72,15 +83,24 @@ frappe.query_reports["VIVA Tenant Contacts"] = {
 			depends_on: "eval:doc.portfolio!='Commercial'",
 			get_data: viva_options([
 				"Viva-Leased -Customer",
+				"Viva - Self Staying",
 				"Viva Empty",
 				"Vasta-Leased- Customer",
+				"Vasta - Self Staying",
 				"Vasta Empty",
 				"RedCross-Leased- Customer",
+				"RedCross - Self Staying",
 				"RedCross Empty",
-				"Ownership-Self Staying",
 				"Ownership-Leased",
+				"Ownership - Self Staying",
 				"Ownership Empty",
 			]),
+		},
+		{
+			fieldname: "marketing_status",
+			label: __("Marketing Status"),
+			fieldtype: "MultiSelectList",
+			get_data: viva_marketing_statuses,
 		},
 		{
 			fieldname: "email",

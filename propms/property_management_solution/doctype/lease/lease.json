@@ -66,7 +66,8 @@
   "witness_2",
   "witness_1",
   "section_break_36",
-  "amended_from"
+  "amended_from",
+  "connections_tab"
  ],
  "fields": [
   {
@@ -427,10 +428,22 @@
    "print_hide": 1,
    "read_only": 1,
    "report_hide": 1
+  },
+  {
+   "fieldname": "connections_tab",
+   "fieldtype": "Tab Break",
+   "label": "Connections",
+   "show_dashboard": 1
   }
  ],
- "links": [],
- "modified": "2026-02-12 12:34:05.836714",
+ "links": [
+  {
+   "group": "Billing",
+   "link_doctype": "Sales Invoice",
+   "link_fieldname": "lease"
+  }
+ ],
+ "modified": "2026-12-01 16:34:00.000000",
  "modified_by": "Administrator",
  "module": "Property Management Solution",
  "name": "Lease",

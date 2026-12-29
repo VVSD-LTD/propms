@@ -53,7 +53,8 @@
   "old_parent",
   "column_break_pwjr",
   "remarks",
-  "rgt"
+  "rgt",
+  "connections_tab"
  ],
  "fields": [
   {
@@ -309,13 +310,45 @@
    "fieldname": "floor_no",
    "fieldtype": "Int",
    "label": "Floor No"
+  },
+  {
+   "fieldname": "connections_tab",
+   "fieldtype": "Tab Break",
+   "label": "Connections",
+   "show_dashboard": 1
   }
  ],
  "icon": "octicon octicon-home",
  "image_field": "photo",
  "is_tree": 1,
- "links": [],
- "modified": "2026-06-12 11:08:57.135157",
+ "links": [
+  {
+   "group": "Leasing",
+   "link_doctype": "Lease",
+   "link_fieldname": "property"
+  },
+  {
+   "group": "Operations",
+   "link_doctype": "Daily Checklist",
+   "link_fieldname": "property"
+  },
+  {
+   "group": "Operations",
+   "link_doctype": "Issue",
+   "link_fieldname": "property_name"
+  },
+  {
+   "group": "Billing",
+   "link_doctype": "Sales Invoice",
+   "link_fieldname": "property_name"
+  },
+  {
+   "group": "Units",
+   "link_doctype": "Property",
+   "link_fieldname": "parent_property"
+  }
+ ],
+ "modified": "2026-12-01 16:26:00.000000",
  "modified_by": "Administrator",
  "module": "Property Management Solution",
  "name": "Property",

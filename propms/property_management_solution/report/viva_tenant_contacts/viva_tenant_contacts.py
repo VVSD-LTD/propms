@@ -13,6 +13,7 @@ COMMERCIAL_FILTERS = (
 	("exact", "property", "property"),
 	("like", "tenant_label", "tenant_label"),
 	("exact", "lease_customer", "lease_customer"),
+	("multi", "marketing_status", "marketing_status"),
 	("like", "email", "email"),
 	("like", "phone", "phone"),
 	("exact", "lease_name", "lease_name"),
@@ -26,6 +27,7 @@ RESIDENTIAL_FILTERS = (
 	("like", "tenant_label", "tenant_label"),
 	("exact", "lease_customer", "lease_customer"),
 	("multi", "occupancy_status", "occupancy_status"),
+	("multi", "marketing_status", "marketing_status"),
 	("like", "email", "email"),
 	("like", "phone", "phone"),
 	("like", "owner_email", "owner_email"),
@@ -71,6 +73,7 @@ def _commercial_row(row):
 	return {
 		"property": row.name,
 		"property_group": row.commercial_group,
+		"marketing_status": row.marketing_status,
 		"tenant_label": tenant,
 		"lease_customer": None if tenant == "EMPTY" else tenant,
 		"email": None if status == "Empty" else row.tenant_email,
@@ -86,6 +89,7 @@ def _residential_row(row):
 	return {
 		"property": row.name,
 		"unit_owner": row.unit_owner,
+		"marketing_status": row.marketing_status,
 		"bedroom": int(row.bedroom or 0),
 		"tenant_label": tenant,
 		"lease_customer": None if tenant == "EMPTY" else tenant,
@@ -103,6 +107,7 @@ def _commercial_columns():
 	return [
 		column("property_group", "Type", width=130),
 		column("property", "Property", "Link", "Property", 180),
+		column("marketing_status", "Marketing Status", "Link", "Property Status", 150),
 		column("tenant_label", "Tenant", width=240),
 		column("email", "Email", width=280),
 		column("phone", "Phone Number", width=180),
@@ -115,6 +120,7 @@ def _commercial_columns():
 def _residential_columns(portfolio):
 	columns = [
 		column("property", "Property", "Link", "Property", 220),
+		column("marketing_status", "Marketing Status", "Link", "Property Status", 150),
 		column("unit_owner", "Property Owner", "Link", "Customer", 240),
 		column("bedroom", "BHK", "Int", width=70),
 		column("tenant_label", "Tenant Name", width=220),

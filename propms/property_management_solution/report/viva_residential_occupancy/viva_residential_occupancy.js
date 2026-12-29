@@ -6,6 +6,17 @@ function viva_options(values) {
 	};
 }
 
+function viva_marketing_statuses(txt) {
+	return frappe.db
+		.get_list("Property Status", {
+			fields: ["name"],
+			filters: txt ? { name: ["like", "%" + txt + "%"] } : {},
+			order_by: "name asc",
+			limit_page_length: 50,
+		})
+		.then((rows) => rows.map((row) => ({ value: row.name, description: "" })));
+}
+
 function viva_label_pie(chart) {
 	if (!chart || chart.type !== "pie" || !chart.state || !chart.drawArea || !chart.center) {
 		return;
@@ -57,13 +68,16 @@ function viva_download(report_name, file_format) {
 
 const VIVA_RESIDENTIAL_STATUSES = [
 	"Viva-Leased -Customer",
+	"Viva - Self Staying",
 	"Viva Empty",
 	"Vasta-Leased- Customer",
+	"Vasta - Self Staying",
 	"Vasta Empty",
 	"RedCross-Leased- Customer",
+	"RedCross - Self Staying",
 	"RedCross Empty",
-	"Ownership-Self Staying",
 	"Ownership-Leased",
+	"Ownership - Self Staying",
 	"Ownership Empty",
 ];
 
@@ -100,6 +114,12 @@ frappe.query_reports["VIVA Residential Occupancy"] = {
 			label: __("Status"),
 			fieldtype: "MultiSelectList",
 			get_data: viva_options(VIVA_RESIDENTIAL_STATUSES),
+		},
+		{
+			fieldname: "marketing_status",
+			label: __("Marketing Status"),
+			fieldtype: "MultiSelectList",
+			get_data: viva_marketing_statuses,
 		},
 		{
 			fieldname: "lease_customer",

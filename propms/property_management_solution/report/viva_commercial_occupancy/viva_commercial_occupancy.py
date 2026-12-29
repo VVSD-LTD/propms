@@ -17,6 +17,7 @@ COLUMN_FILTERS = (
 	("exact", "property", "property"),
 	("exact", "unit_owner", "unit_owner"),
 	("multi", "occupancy_status", "occupancy_status"),
+	("multi", "marketing_status", "marketing_status"),
 	("exact", "lease_customer", "lease_customer"),
 	("exact", "lease_name", "lease_name"),
 	("date", "lease_start_date", "lease_start_date"),
@@ -39,6 +40,7 @@ def commercial_records():
 				"property": row.name,
 				"unit_owner": row.unit_owner,
 				"occupancy_status": status,
+				"marketing_status": row.marketing_status,
 				"lease_customer": customer,
 				"lease_name": None if status == "Empty" else row.lease_name,
 				"lease_start_date": None if status == "Empty" else row.lease_start_date,
@@ -54,7 +56,7 @@ def execute(filters=None):
 	counts = count_by(data, "occupancy_status")
 	chart = _chart(filters, data, counts)
 	cards = percent_cards("Properties", counts, COMMERCIAL_STATUSES)
-	message = "Commercial offices and warehouses. Status uses the current Active lease. A unit with no lease that VIVA keeps as common area is Leased-Internal."
+	message = "Commercial offices and warehouses. An Active lease is Leased-Customer. Leased-Internal is a property whose status is Self Occupied - VIVA or Self Occupied - VASTA."
 	return _columns(), data, message, chart, cards
 
 
@@ -64,6 +66,7 @@ def _columns():
 		column("property", "Property", "Link", "Property", 180),
 		column("unit_owner", "Property Owner", "Link", "Customer", 180),
 		column("occupancy_status", "Status", width=150),
+		column("marketing_status", "Marketing Status", "Link", "Property Status", 150),
 		column("lease_customer", "Lease Customer", "Link", "Customer", 280),
 		column("lease_name", "Lease Name", "Link", "Lease", 280),
 		column("lease_start_date", "Lease Start Date", "Date", width=130),
