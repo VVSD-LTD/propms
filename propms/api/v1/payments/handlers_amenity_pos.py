@@ -11,6 +11,7 @@ from frappe.utils import cint, flt, now_datetime, today
 from propms.api.v1.amenities.doctypes import AMENITY_BOOKING_REQUEST
 from propms.api.v1.amenities.payment import get_amenity_payment_item_code
 from propms.api.v1.payments.handlers_sales_order_pos import _allocate_pos_payment_amount
+from propms.api.v1.imbank.checkout import paid_via_label
 from propms.api.v1.payments.settle_claim import (
 	CLAIM_ALREADY_SETTLED,
 	CLAIM_IN_PROGRESS,
@@ -55,7 +56,7 @@ def settle_amenity_pos(txn, order_id, selcom_ref=None, amount=None, raw_payload=
 		try:
 			if txn and txn.name:
 				frappe.db.set_value(
-					"Selcom Payment Transaction Log", txn.name, "status", "Pending"
+					txn.doctype, txn.name, "status", "Pending"
 				)
 				frappe.db.commit()
 		except Exception:
@@ -239,23 +240,79 @@ def _finalize_request(txn, invoice, order_id, selcom_ref):
 	if not req_id or not frappe.db.exists(AMENITY_BOOKING_REQUEST, req_id):
 		return
 
-	req = frappe.get_doc(AMENITY_BOOKING_REQUEST, req_id)
-	paid_amt = flt(invoice.grand_total) if invoice else flt(txn.amount)
-
-	req.db_set(
-		{
-			"payment_status": "Paid",
-			"sales_invoice": invoice.name if invoice else None,
-			"amount": paid_amt,
-			"paid_on": now_datetime(),
-			"selcom_order_id": order_id or txn.order_id,
-		},
-		update_modified=True,
+	from propms.api.v1.amenities.hold import (
+		audit_transition,
+		flag_reconciliation,
+		lock_amenity_row,
 	)
-	req.reload()
+	from propms.api.v1.amenities.overlap import find_conflicting_booking
 
-	# Auto-fulfill when amenity has auto_approval and request still Open
+	req = frappe.get_doc(AMENITY_BOOKING_REQUEST, req_id, for_update=True)
+	paid_amt = flt(invoice.grand_total) if invoice else flt(txn.amount)
+	expected = flt(req.amount)
+	txn_currency = (txn.currency or "TZS").strip().upper()
+	req_currency = (req.currency or "TZS").strip().upper()
+
+	if expected > 0 and abs(paid_amt - expected) > 0.05:
+		req.db_set(
+			{
+				"payment_status": "Paid",
+				"sales_invoice": invoice.name if invoice else None,
+				"paid_on": now_datetime(),
+				"selcom_order_id": order_id or txn.order_id,
+			},
+			update_modified=True,
+		)
+		req.reload()
+		flag_reconciliation(
+			req,
+			"Paid amount {0} does not match reservation amount {1}.".format(
+				paid_amt, expected
+			),
+		)
+		frappe.db.commit()
+		return
+
+	if txn_currency and req_currency and txn_currency != req_currency:
+		req.db_set(
+			{
+				"payment_status": "Paid",
+				"sales_invoice": invoice.name if invoice else None,
+				"paid_on": now_datetime(),
+				"selcom_order_id": order_id or txn.order_id,
+			},
+			update_modified=True,
+		)
+		req.reload()
+		flag_reconciliation(
+			req,
+			"Paid currency {0} does not match reservation currency {1}.".format(
+				txn_currency, req_currency
+			),
+		)
+		frappe.db.commit()
+		return
+
+	paid_values = {
+		"payment_status": "Paid",
+		"sales_invoice": invoice.name if invoice else None,
+		"amount": expected or paid_amt,
+		"paid_on": now_datetime(),
+		"selcom_order_id": order_id or txn.order_id,
+	}
+	req.db_set(paid_values, update_modified=True)
+	req.reload()
+	audit_transition(
+		req.name,
+		"Payment verified for order {0}.".format(order_id or txn.order_id),
+	)
+
 	try:
+		lock_amenity_row(req.amenity)
+		if req.status in ("Expired", "Cancelled", "Rejected"):
+			_restore_or_reconcile_late_payment(req)
+			return
+
 		amenity_auto = cint(frappe.db.get_value("Amenity", req.amenity, "auto_approval"))
 		if req.status == "Open" and amenity_auto:
 			from propms.api.v1.amenities.request import fulfill_request_to_series_and_bookings
@@ -266,6 +323,72 @@ def _finalize_request(txn, invoice, order_id, selcom_ref):
 	except Exception:
 		frappe.log_error(frappe.get_traceback(), "Amenity fulfill after payment")
 		frappe.db.commit()
+
+
+def _restore_or_reconcile_late_payment(req):
+	"""Confirm a late payment only when the original slot is still free."""
+	from frappe.utils import get_datetime, now_datetime
+
+	from propms.api.v1.amenities.hold import audit_transition, flag_reconciliation
+	from propms.api.v1.amenities.overlap import find_conflicting_booking
+
+	start_dt = None
+	try:
+		start_dt = get_datetime("{0} {1}".format(req.booking_date, req.start_time))
+	except Exception:
+		start_dt = None
+	if start_dt and start_dt < now_datetime():
+		flag_reconciliation(
+			req,
+			"Payment arrived after the reservation start time. Slot was not rebooked.",
+		)
+		frappe.db.commit()
+		return
+
+	conflict = find_conflicting_booking(
+		req.amenity,
+		req.booking_date,
+		req.start_time,
+		req.end_time,
+		0,
+		exclude_request=req.name,
+	)
+	if conflict:
+		flag_reconciliation(
+			req,
+			"Payment arrived after the slot was released and taken by {0}.".format(
+				conflict.name
+			),
+		)
+		frappe.db.commit()
+		return
+
+	frappe.db.set_value(
+		AMENITY_BOOKING_REQUEST,
+		req.name,
+		"status",
+		"Open",
+		update_modified=True,
+	)
+	if frappe.db.exists("DocType", "Amenity Booking Request Item"):
+		frappe.db.sql(
+			"""
+			UPDATE `tabAmenity Booking Request Item`
+			SET status = 'Pending'
+			WHERE parent = %s AND parenttype = %s
+			""",
+			(req.name, AMENITY_BOOKING_REQUEST),
+		)
+	audit_transition(req.name, "Late payment restored the original reservation.")
+	req.reload()
+	amenity_auto = cint(frappe.db.get_value("Amenity", req.amenity, "auto_approval"))
+	if amenity_auto:
+		from propms.api.v1.amenities.request import fulfill_request_to_series_and_bookings
+
+		fulfill_request_to_series_and_bookings(req, notify=True, commit=True)
+	else:
+		frappe.db.commit()
+
 
 
 def _load_intent(txn):
@@ -292,7 +415,7 @@ def _load_intent(txn):
 def _release_claim_to_pending(txn, reason):
 	try:
 		frappe.db.set_value(
-			"Selcom Payment Transaction Log",
+			txn.doctype,
 			txn.name,
 			{"status": "Pending", "error_message": reason},
 		)

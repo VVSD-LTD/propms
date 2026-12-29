@@ -44,6 +44,9 @@ class TestAmenityOverlap(unittest.TestCase):
 		self.assertTrue(is_time_on_step("18:30:00", 30))
 		self.assertFalse(is_time_on_step("18:15:00", 30))
 		self.assertTrue(is_time_on_step("18:15:00", 15))
+		self.assertTrue(is_time_on_step("18:00:00", 0))
+		self.assertFalse(is_time_on_step("18:15:00", 0))
+		self.assertTrue(is_time_on_step("18:07:00", 1))
 
 	def test_find_conflicting_booking_checks_open_requests(self):
 		"""DB-free: Open Amenity Booking Request holds the slot like a booking."""

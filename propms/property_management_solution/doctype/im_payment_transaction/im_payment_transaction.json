@@ -1,0 +1,224 @@
+{
+ "actions": [],
+ "autoname": "format:IMTXN-{YYYY}-{#####}",
+ "creation": "2026-12-07 17:30:00",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "status_section",
+  "status",
+  "bill_status",
+  "column_break_status",
+  "order_id",
+  "selcom_reference",
+  "amount_section",
+  "amount",
+  "currency",
+  "column_break_amount",
+  "customer",
+  "payment_workflow",
+  "links_section",
+  "reference_doctype",
+  "reference_name",
+  "column_break_links",
+  "sales_invoice",
+  "sales_order",
+  "payment_entry",
+  "tech_section",
+  "phone_number",
+  "error_message",
+  "raw_request",
+  "raw_response",
+  "ipn_payload"
+ ],
+ "fields": [
+  {
+   "fieldname": "status_section",
+   "fieldtype": "Section Break",
+   "label": "I&M Payment"
+  },
+  {
+   "default": "Pending",
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Status",
+   "options": "Pending\nProcessing\nSuccess\nFailed\nCancelled\nExpired",
+   "reqd": 1
+  },
+  {
+   "fieldname": "bill_status",
+   "fieldtype": "Data",
+   "label": "I&M Bill Status",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_status",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "order_id",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Control Number",
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "selcom_reference",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "TanQR Reference",
+   "read_only": 1
+  },
+  {
+   "fieldname": "amount_section",
+   "fieldtype": "Section Break",
+   "label": "Amount"
+  },
+  {
+   "fieldname": "amount",
+   "fieldtype": "Currency",
+   "in_list_view": 1,
+   "label": "Amount",
+   "options": "currency",
+   "reqd": 1
+  },
+  {
+   "default": "TZS",
+   "fieldname": "currency",
+   "fieldtype": "Link",
+   "label": "Currency",
+   "options": "Currency"
+  },
+  {
+   "fieldname": "column_break_amount",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "customer",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Tenant",
+   "options": "Customer"
+  },
+  {
+   "default": "sales_invoice_payment",
+   "fieldname": "payment_workflow",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Payment Workflow",
+   "options": "sales_invoice_payment\nsales_order_pos\nelectricity_pos\nmaintenance_pos\namount_pos\nstaff_id_pos\namenity_pos",
+   "reqd": 1
+  },
+  {
+   "fieldname": "links_section",
+   "fieldtype": "Section Break",
+   "label": "Linked Documents"
+  },
+  {
+   "fieldname": "reference_doctype",
+   "fieldtype": "Link",
+   "label": "Reference DocType",
+   "options": "DocType"
+  },
+  {
+   "fieldname": "reference_name",
+   "fieldtype": "Dynamic Link",
+   "label": "Reference Name",
+   "options": "reference_doctype"
+  },
+  {
+   "fieldname": "column_break_links",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "sales_invoice",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Sales Invoice",
+   "options": "Sales Invoice"
+  },
+  {
+   "fieldname": "sales_order",
+   "fieldtype": "Link",
+   "label": "Sales Order",
+   "options": "Sales Order"
+  },
+  {
+   "fieldname": "payment_entry",
+   "fieldtype": "Link",
+   "label": "Payment Entry",
+   "options": "Payment Entry",
+   "read_only": 1
+  },
+  {
+   "collapsible": 1,
+   "fieldname": "tech_section",
+   "fieldtype": "Section Break",
+   "label": "Technical"
+  },
+  {
+   "fieldname": "phone_number",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Phone Number"
+  },
+  {
+   "fieldname": "error_message",
+   "fieldtype": "Small Text",
+   "label": "Error Message",
+   "read_only": 1
+  },
+  {
+   "fieldname": "raw_request",
+   "fieldtype": "Code",
+   "label": "Request",
+   "options": "JSON",
+   "read_only": 1
+  },
+  {
+   "fieldname": "raw_response",
+   "fieldtype": "Code",
+   "label": "I&M Response",
+   "options": "JSON",
+   "read_only": 1
+  },
+  {
+   "fieldname": "ipn_payload",
+   "fieldtype": "Code",
+   "label": "Callback",
+   "options": "JSON",
+   "read_only": 1
+  }
+ ],
+ "links": [],
+ "modified": "2026-12-07 17:30:00",
+ "modified_by": "Administrator",
+ "module": "Property Management Solution",
+ "name": "IM Payment Transaction",
+ "naming_rule": "Expression (old style)",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  }
+ ],
+ "search_fields": "order_id,selcom_reference,customer,sales_invoice,status",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "title_field": "order_id",
+ "track_changes": 1
+}

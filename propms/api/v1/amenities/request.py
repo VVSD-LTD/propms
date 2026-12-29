@@ -17,7 +17,12 @@ from propms.api.v1.amenities.doctypes import (
 	AMENITY_BOOKING_SERIES,
 )
 from propms.api.v1.amenities.list import _is_amenity_staff
-from propms.api.v1.amenities.overlap import find_conflicting_booking, is_time_on_step
+from propms.api.v1.amenities.overlap import (
+	booking_time_step,
+	find_conflicting_booking,
+	is_time_on_step,
+	time_step_error,
+)
 from propms.api.v1.amenities.slots import _parse_time_str, optional_positive_days
 from propms.api.v1.gate_pass.gate_pass import _get_tenant_default_unit, _parse_request_payload
 
@@ -87,19 +92,12 @@ def _validate_occurrence_slot(amenity_doc, target_date, s_time, e_time, today_da
 				"message": "Cannot book a time that has already started",
 			}
 
-	step = max(
-		1,
-		cint(
-			getattr(amenity_doc, "booking_time_step_mins", None)
-			or amenity_doc.slot_duration_mins
-			or 30
-		),
-	)
+	step = booking_time_step(getattr(amenity_doc, "booking_time_step_mins", None))
 
 	if not is_time_on_step(s_time, step) or not is_time_on_step(e_time, step):
 		return {
 			"status": "error",
-			"message": f"Start and end times must align to {step}-minute steps",
+			"message": time_step_error(step),
 		}
 
 	from propms.api.v1.amenities.hours import get_operating_hours_for_date
@@ -156,12 +154,12 @@ def _validate_create_request_inputs(payload):
 		return {"status": "error", "message": _("Amenity is not published yet")}, None
 
 	from propms.api.v1.amenities.lifecycle import (
-		reconcile_stale_open_amenity_requests,
+		reconcile_amenity_payment_holds,
 		reconcile_stale_pending_amenity_bookings,
 	)
 
 	reconcile_stale_pending_amenity_bookings()
-	reconcile_stale_open_amenity_requests()
+	reconcile_amenity_payment_holds()
 
 	s_time = (payload.get("start_time") or "").strip()
 	e_time = (payload.get("end_time") or "").strip()
@@ -567,141 +565,303 @@ def create_booking_request(
 					"amenity_rate": rate.name,
 				}
 
+		from propms.api.v1.amenities.hold import (
+			AmenityLockBusy,
+			advisory_lock,
+			booking_payment_payload,
+			ensure_hold_expires_at,
+			find_active_unpaid_hold,
+			lock_amenity_row,
+		)
+		from propms.api.v1.amenities.lifecycle import reconcile_amenity_payment_holds
+
+		# Resume an existing unpaid hold before overlap validation. The tenant's
+		# own hold would otherwise look like a slot conflict.
+		if paid_meta.get("require_payment") and pre_amenity:
+			try:
+				early_lock = advisory_lock(
+					"amenity_hold", frappe.session.user, pre_amenity, timeout=15
+				)
+				early_lock.__enter__()
+			except AmenityLockBusy:
+				return {
+					"status": "error",
+					"message": _(
+						"A reservation for this amenity is already being created. Please try again."
+					),
+				}
+			try:
+				reconcile_amenity_payment_holds()
+				existing = find_active_unpaid_hold(frappe.session.user, pre_amenity)
+				if existing:
+					req = frappe.get_doc(AMENITY_BOOKING_REQUEST, existing.name)
+					ensure_hold_expires_at(req)
+					req.reload()
+					amenity_doc = frappe.get_doc("Amenity", pre_amenity)
+					out = {
+						"status": "success",
+						"message": _(
+							"You already have an unpaid reservation for {0}. Resume payment for {1}."
+						).format(amenity_doc.amenity_name, req.name),
+						"request_id": req.name,
+						"series_id": getattr(req, "series", None),
+						"series_type": getattr(req, "series_type", None) or "One Time",
+						"series_status": None,
+						"booking_id": getattr(req, "booking", None),
+						"booking_ids": [req.booking] if getattr(req, "booking", None) else [],
+						"request_status": req.status,
+						"occurrence_count": 1,
+						"auto_approved": False,
+						"require_payment": 1,
+						"payment_status": req.payment_status,
+						"amount": flt(req.amount or 0),
+						"currency": req.currency or "TZS",
+						"seater_label": req.seater_label,
+						"duration_hours": req.duration_hours,
+						"amenity_rate": paid_meta.get("amenity_rate"),
+						"payment_hold_minutes": cint(
+							getattr(amenity_doc, "payment_hold_minutes", 0)
+						),
+						"resumed": 1,
+						"doc": req.as_dict(),
+					}
+					out.update(booking_payment_payload(req))
+					return out
+			finally:
+				early_lock.__exit__(None, None, None)
+
 		err, ctx = _validate_create_request_inputs(payload)
 		if err:
 			return err
 
 		amenity_doc = ctx["amenity_doc"]
-		target_date = ctx["target_date"]
-		s_time = ctx["s_time"]
-		e_time = ctx["e_time"]
-		auto = cint(getattr(amenity_doc, "auto_approval", 0))
-		# Never auto-fulfill unpaid paid bookings
-		if paid_meta.get("require_payment") and paid_meta.get("payment_status") != "Paid":
-			auto = 0
+		try:
+			amenity_lock = advisory_lock("amenity_slot", amenity_doc.name, timeout=15)
+			amenity_lock.__enter__()
+		except AmenityLockBusy:
+			return {
+				"status": "error",
+				"message": _("This amenity is being booked. Please try again."),
+			}
+		tenant_lock = None
+		try:
+			if paid_meta.get("require_payment"):
+				try:
+					tenant_lock = advisory_lock(
+						"amenity_hold", ctx["current_user"], amenity_doc.name, timeout=15
+					)
+					tenant_lock.__enter__()
+				except AmenityLockBusy:
+					return {
+						"status": "error",
+						"message": _(
+							"A reservation for this amenity is already being created. Please try again."
+						),
+					}
 
-		# 1) Amenity Booking Request + occurrence child (no Series yet)
-		req_dict = {
-			"doctype": AMENITY_BOOKING_REQUEST,
-			"amenity": ctx["amenity_name"],
-			"series_type": "One Time",
-			"booking_date": str(target_date),
-			"start_time": s_time,
-			"end_time": e_time,
-			"status": "Open",
-			"tenant": ctx["current_user"],
-			"tenant_name": ctx["resident_name"],
-			"property_unit": ctx["prop_unit"],
-			"lease": ctx["lease_name"],
-			"guests_count": ctx["requested_guests"],
-			"notes": ctx["notes"],
-			"occurrences": [
-				{
-					"booking_date": str(target_date),
-					"start_time": s_time,
-					"end_time": e_time,
-					"status": "Pending",
+			lock_amenity_row(amenity_doc.name)
+			reconcile_amenity_payment_holds()
+
+			if paid_meta.get("require_payment"):
+				existing = find_active_unpaid_hold(ctx["current_user"], amenity_doc.name)
+				if existing:
+					req = frappe.get_doc(AMENITY_BOOKING_REQUEST, existing.name)
+					ensure_hold_expires_at(req)
+					req.reload()
+					out = {
+						"status": "success",
+						"message": _(
+							"You already have an unpaid reservation for {0}. Resume payment for {1}."
+						).format(amenity_doc.amenity_name, req.name),
+						"request_id": req.name,
+						"series_id": getattr(req, "series", None),
+						"series_type": getattr(req, "series_type", None) or "One Time",
+						"series_status": None,
+						"booking_id": getattr(req, "booking", None),
+						"booking_ids": [req.booking] if getattr(req, "booking", None) else [],
+						"request_status": req.status,
+						"occurrence_count": 1,
+						"auto_approved": False,
+						"require_payment": 1,
+						"payment_status": req.payment_status,
+						"amount": flt(req.amount or 0),
+						"currency": req.currency or "TZS",
+						"seater_label": req.seater_label,
+						"duration_hours": req.duration_hours,
+						"amenity_rate": paid_meta.get("amenity_rate"),
+						"payment_hold_minutes": cint(
+							getattr(amenity_doc, "payment_hold_minutes", 0)
+						),
+						"resumed": 1,
+						"doc": req.as_dict(),
+					}
+					out.update(booking_payment_payload(req))
+					return out
+
+			buffer_mins = 0
+			conflict = find_conflicting_booking(
+				amenity_doc.name,
+				ctx["target_date"],
+				ctx["s_time"],
+				ctx["e_time"],
+				buffer_mins,
+			)
+			if conflict:
+				cs = _parse_time_str(conflict.start_time).strftime("%H:%M:%S")
+				ce = _parse_time_str(conflict.end_time).strftime("%H:%M:%S")
+				return {
+					"status": "error",
+					"message": f"This time overlaps an existing booking ({cs}–{ce}).",
+					"conflict_booking_id": conflict.name,
+					"conflict_start": cs,
+					"conflict_end": ce,
+					"conflict_source": conflict.get("source"),
 				}
-			],
-		}
-		meta = frappe.get_meta(AMENITY_BOOKING_REQUEST)
-		if meta.has_field("require_payment"):
-			req_dict.update(
-				{
-					"require_payment": paid_meta["require_payment"],
-					"payment_status": paid_meta["payment_status"],
-					"seater_label": paid_meta["seater_label"],
-					"duration_hours": paid_meta["duration_hours"],
-					"amount": paid_meta["amount"],
-					"currency": paid_meta["currency"],
-				}
-			)
-		req = frappe.get_doc(req_dict)
-		# API owns fulfill + notify; desk after_insert must not double-run
-		req.flags.skip_auto_fulfill = True
-		req.insert(ignore_permissions=True)
 
-		booking_name = None
-		booking_doc = None
-		series_name = None
-		series_status = None
-
-		if auto:
-			req.reload()
-			result = fulfill_request_to_series_and_bookings(req, notify=False, commit=False)
-			if result.get("status") != "success":
-				frappe.db.rollback()
-				return result
-			booking_name = result.get("booking_id")
-			booking_ids = result.get("booking_ids") or []
-			series_name = result.get("series_id")
-			series_status = "Confirmed"
-			if booking_name:
-				booking_doc = frappe.get_doc(AMENITY_BOOKING, booking_name)
-			req.reload()
-			try:
-				from propms.api.v1.amenities.notify import notify_amenity_booked
-
-				notify_amenity_booked(booking_doc, amenity_doc)
-			except Exception:
-				frappe.log_error(
-					frappe.get_traceback(), "create_booking_request.notify_booked"
-				)
-		else:
-			try:
-				from propms.api.v1.amenities.notify import notify_amenity_request_pending
-
-				notify_amenity_request_pending(req, amenity_doc)
-			except Exception:
-				frappe.log_error(
-					frappe.get_traceback(), "create_booking_request.notify_pending"
-				)
-
-		frappe.db.commit()
-
-		if paid_meta.get("require_payment") and paid_meta.get("payment_status") != "Paid":
-			message = (
-				f"Booking held for {amenity_doc.amenity_name} on {target_date} "
-				f"({s_time} - {e_time}). Complete payment to confirm."
-			)
-		elif auto:
-			message = (
-				f"Booking confirmed for {amenity_doc.amenity_name} on {target_date} "
-				f"({s_time} - {e_time})"
-			)
-		else:
-			message = (
-				f"Booking request submitted for {amenity_doc.amenity_name} on "
-				f"{target_date} ({s_time} - {e_time})"
-			)
-
-		return {
-			"status": "success",
-			"message": message,
-			"request_id": req.name,
-			"series_id": series_name,
-			"series_type": "One Time",
-			"series_status": series_status,
-			"booking_id": booking_name,
-			"booking_ids": [booking_name] if booking_name else [],
-			"request_status": req.status,
-			"occurrence_count": 1,
-			"auto_approved": bool(auto),
-			"require_payment": cint(paid_meta.get("require_payment")),
-			"payment_status": paid_meta.get("payment_status") or "Not Required",
-			"amount": flt(paid_meta.get("amount") or 0),
-			"currency": paid_meta.get("currency") or "TZS",
-			"seater_label": paid_meta.get("seater_label"),
-			"duration_hours": paid_meta.get("duration_hours"),
-			"amenity_rate": paid_meta.get("amenity_rate"),
-			"payment_hold_minutes": (
-				cint(getattr(amenity_doc, "payment_hold_minutes", 0))
-				if paid_meta.get("require_payment")
-				else 0
-			),
-			"doc": booking_doc.as_dict() if booking_doc else req.as_dict(),
-		}
+			return _insert_booking_request(ctx, paid_meta, amenity_doc)
+		finally:
+			if tenant_lock is not None:
+				tenant_lock.__exit__(None, None, None)
+			amenity_lock.__exit__(None, None, None)
 	except Exception as e:
 		frappe.db.rollback()
 		frappe.log_error(frappe.get_traceback(), "create_booking_request")
 		return {"status": "error", "message": str(e)}
+
+
+def _insert_booking_request(ctx, paid_meta, amenity_doc):
+	from frappe.utils import add_to_date, now_datetime
+
+	from propms.api.v1.amenities.hold import booking_payment_payload
+
+	target_date = ctx["target_date"]
+	s_time = ctx["s_time"]
+	e_time = ctx["e_time"]
+	auto = cint(getattr(amenity_doc, "auto_approval", 0))
+	# Never auto-fulfill unpaid paid bookings
+	if paid_meta.get("require_payment") and paid_meta.get("payment_status") != "Paid":
+		auto = 0
+
+	req_dict = {
+		"doctype": AMENITY_BOOKING_REQUEST,
+		"amenity": ctx["amenity_name"],
+		"series_type": "One Time",
+		"booking_date": str(target_date),
+		"start_time": s_time,
+		"end_time": e_time,
+		"status": "Open",
+		"tenant": ctx["current_user"],
+		"tenant_name": ctx["resident_name"],
+		"property_unit": ctx["prop_unit"],
+		"lease": ctx["lease_name"],
+		"guests_count": ctx["requested_guests"],
+		"notes": ctx["notes"],
+		"occurrences": [
+			{
+				"booking_date": str(target_date),
+				"start_time": s_time,
+				"end_time": e_time,
+				"status": "Pending",
+			}
+		],
+	}
+	meta = frappe.get_meta(AMENITY_BOOKING_REQUEST)
+	if meta.has_field("require_payment"):
+		req_dict.update(
+			{
+				"require_payment": paid_meta["require_payment"],
+				"payment_status": paid_meta["payment_status"],
+				"seater_label": paid_meta["seater_label"],
+				"duration_hours": paid_meta["duration_hours"],
+				"amount": paid_meta["amount"],
+				"currency": paid_meta["currency"],
+			}
+		)
+	if paid_meta.get("require_payment") and meta.has_field("hold_expires_at"):
+		hold_mins = cint(getattr(amenity_doc, "payment_hold_minutes", 0)) or 15
+		req_dict["hold_expires_at"] = add_to_date(now_datetime(), minutes=hold_mins)
+	req = frappe.get_doc(req_dict)
+	req.flags.skip_auto_fulfill = True
+	req.insert(ignore_permissions=True)
+
+	booking_name = None
+	booking_doc = None
+	series_name = None
+	series_status = None
+
+	if auto:
+		req.reload()
+		result = fulfill_request_to_series_and_bookings(req, notify=False, commit=False)
+		if result.get("status") != "success":
+			frappe.db.rollback()
+			return result
+		booking_name = result.get("booking_id")
+		series_name = result.get("series_id")
+		series_status = "Confirmed"
+		if booking_name:
+			booking_doc = frappe.get_doc(AMENITY_BOOKING, booking_name)
+		req.reload()
+		try:
+			from propms.api.v1.amenities.notify import notify_amenity_booked
+
+			notify_amenity_booked(booking_doc, amenity_doc)
+		except Exception:
+			frappe.log_error(frappe.get_traceback(), "create_booking_request.notify_booked")
+	else:
+		try:
+			from propms.api.v1.amenities.notify import notify_amenity_request_pending
+
+			notify_amenity_request_pending(req, amenity_doc)
+		except Exception:
+			frappe.log_error(
+				frappe.get_traceback(), "create_booking_request.notify_pending"
+			)
+
+	frappe.db.commit()
+	req.reload()
+
+	if paid_meta.get("require_payment") and paid_meta.get("payment_status") != "Paid":
+		message = (
+			f"Booking held for {amenity_doc.amenity_name} on {target_date} "
+			f"({s_time} - {e_time}). Complete payment to confirm."
+		)
+	elif auto:
+		message = (
+			f"Booking confirmed for {amenity_doc.amenity_name} on {target_date} "
+			f"({s_time} - {e_time})"
+		)
+	else:
+		message = (
+			f"Booking request submitted for {amenity_doc.amenity_name} on "
+			f"{target_date} ({s_time} - {e_time})"
+		)
+
+	out = {
+		"status": "success",
+		"message": message,
+		"request_id": req.name,
+		"series_id": series_name,
+		"series_type": "One Time",
+		"series_status": series_status,
+		"booking_id": booking_name,
+		"booking_ids": [booking_name] if booking_name else [],
+		"request_status": req.status,
+		"occurrence_count": 1,
+		"auto_approved": bool(auto),
+		"require_payment": cint(paid_meta.get("require_payment")),
+		"payment_status": req.payment_status or paid_meta.get("payment_status") or "Not Required",
+		"amount": flt(paid_meta.get("amount") or 0),
+		"currency": paid_meta.get("currency") or "TZS",
+		"seater_label": paid_meta.get("seater_label"),
+		"duration_hours": paid_meta.get("duration_hours"),
+		"amenity_rate": paid_meta.get("amenity_rate"),
+		"payment_hold_minutes": (
+			cint(getattr(amenity_doc, "payment_hold_minutes", 0))
+			if paid_meta.get("require_payment")
+			else 0
+		),
+		"doc": booking_doc.as_dict() if booking_doc else req.as_dict(),
+	}
+	out.update(booking_payment_payload(req, booking_id=booking_name))
+	return out
+

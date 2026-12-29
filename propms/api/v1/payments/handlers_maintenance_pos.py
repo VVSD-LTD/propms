@@ -20,6 +20,7 @@ from propms.api.v1.payments.workflows import (
 	get_mobile_cart_pos_profile_name,
 )
 from propms.api.v1.payments.handlers_sales_order_pos import _allocate_pos_payment_amount
+from propms.api.v1.imbank.checkout import paid_via_label
 
 ITEM_GROUP_MAINTENANCE_POS = "Maintenance POS"  # legacy label only; eligibility is settings-driven
 
@@ -116,7 +117,7 @@ def settle_maintenance_pos(txn, order_id, selcom_ref=None, amount=None, raw_payl
 
 			intent = _load_intent(txn)
 			if not intent:
-				frappe.db.set_value("Selcom Payment Transaction Log", txn.name, "status", "Pending")
+				frappe.db.set_value(txn.doctype, txn.name, "status", "Pending")
 				frappe.db.commit()
 				frappe.log_error(f"Missing maintenance POS intent for order {order_id}", "Selcom Maintenance POS Error")
 				return {"status": "error", "message": "Maintenance POS purchase intent not found on transaction"}
@@ -126,7 +127,7 @@ def settle_maintenance_pos(txn, order_id, selcom_ref=None, amount=None, raw_payl
 
 			customer = intent.get("customer") or (txn.customer if txn else None)
 			if not customer:
-				frappe.db.set_value("Selcom Payment Transaction Log", txn.name, "status", "Pending")
+				frappe.db.set_value(txn.doctype, txn.name, "status", "Pending")
 				frappe.db.commit()
 				return {"status": "error", "message": "Customer missing on Maintenance POS payment intent"}
 
@@ -135,7 +136,7 @@ def settle_maintenance_pos(txn, order_id, selcom_ref=None, amount=None, raw_payl
 			cost_center = intent.get("cost_center")
 			lines = intent.get("lines") or []
 			if not lines:
-				frappe.db.set_value("Selcom Payment Transaction Log", txn.name, "status", "Pending")
+				frappe.db.set_value(txn.doctype, txn.name, "status", "Pending")
 				frappe.db.commit()
 				return {"status": "error", "message": "Maintenance POS purchase lines are empty"}
 
@@ -143,7 +144,7 @@ def settle_maintenance_pos(txn, order_id, selcom_ref=None, amount=None, raw_payl
 				item_code = line.get("item_code")
 				ok, msg = _validate_mobile_pos_item(item_code)
 				if not ok:
-					frappe.db.set_value("Selcom Payment Transaction Log", txn.name, "status", "Pending")
+					frappe.db.set_value(txn.doctype, txn.name, "status", "Pending")
 					frappe.db.commit()
 					return {"status": "error", "message": msg}
 
@@ -194,7 +195,7 @@ def settle_maintenance_pos(txn, order_id, selcom_ref=None, amount=None, raw_payl
 			item_labels = ", ".join(ln.get("item_code") for ln in lines)
 			invoice.remarks = (
 				f"Mobile POS Store purchase ({item_labels}). "
-				f"Paid via Selcom ({selcom_ref or order_id}). "
+				f"Paid via {paid_via_label(txn)} ({selcom_ref or order_id}). "
 				f"Order: {order_id or txn.order_id}."
 			)
 

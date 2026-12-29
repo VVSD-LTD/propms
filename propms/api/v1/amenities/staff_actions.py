@@ -126,6 +126,18 @@ def _reject_open_request(req_name, reason):
 	if err:
 		return err
 
+	from propms.api.v1.amenities.hold import payment_outcome_unresolved
+
+	if payment_outcome_unresolved(req):
+		return {
+			"status": "error",
+			"message": _(
+				"This reservation cannot be rejected while its payment is still being confirmed."
+			),
+			"request_id": req.name,
+			"payment_status": req.payment_status,
+		}
+
 	req.status = "Rejected"
 	req.rejection_reason = reason
 	for child in getattr(req, "occurrences", None) or []:

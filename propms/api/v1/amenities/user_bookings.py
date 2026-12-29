@@ -371,6 +371,19 @@ def _cancel_open_request(req, reason, current_user, is_staff, notify=True, commi
 			"message": f"Only Open requests can be cancelled this way (current: {req.status})",
 		}
 
+	from propms.api.v1.amenities.hold import payment_outcome_unresolved
+
+	if payment_outcome_unresolved(req):
+		return {
+			"status": "error",
+			"message": _(
+				"This reservation cannot be cancelled while its payment is still being confirmed."
+			),
+			"request_id": req.name,
+			"payment_status": req.payment_status,
+			"can_cancel": 0,
+		}
+
 	req.status = "Cancelled"
 	for child in getattr(req, "occurrences", None) or []:
 		if (child.status or "Pending") == "Pending":
@@ -625,7 +638,9 @@ def get_my_bookings(
 		# Past Confirmed → Completed; stale Pending → Cancelled; stale Open → Expired
 		reconcile_completed_amenity_bookings()
 		reconcile_stale_pending_amenity_bookings()
-		reconcile_stale_open_amenity_requests()
+		from propms.api.v1.amenities.lifecycle import reconcile_amenity_payment_holds
+
+		reconcile_amenity_payment_holds()
 
 		payload = _parse_request_payload(
 			{
@@ -692,7 +707,19 @@ def get_my_bookings(
 			"booking",
 			"series",
 			"creation",
+			"require_payment",
+			"payment_status",
+			"amount",
+			"currency",
+			"selcom_order_id",
+			"hold_expires_at",
+			"processing_expires_at",
+			"payment_provider",
+			"payment_method",
+			"requires_reconciliation",
 		]
+		req_meta = frappe.get_meta(AMENITY_BOOKING_REQUEST)
+		request_fields = [f for f in request_fields if f in ("name",) or req_meta.has_field(f) or f == "creation"]
 
 		combined = []
 
@@ -706,7 +733,9 @@ def get_my_bookings(
 				ignore_permissions=True,
 			)
 			_enrich_bookings(bookings)
-			combined.extend(_tag_booking_row(b) for b in bookings)
+			from propms.api.v1.amenities.hold import enrich_list_row
+
+			combined.extend(enrich_list_row(_tag_booking_row(b)) for b in bookings)
 
 		req_statuses = _request_statuses_for_list(target_status)
 		if req_statuses:
@@ -723,7 +752,9 @@ def get_my_bookings(
 				ignore_permissions=True,
 			)
 			_enrich_bookings(requests)
-			combined.extend(_tag_request_row(r) for r in requests)
+			from propms.api.v1.amenities.hold import enrich_list_row
+
+			combined.extend(enrich_list_row(_tag_request_row(r)) for r in requests)
 
 		combined.sort(key=_row_sort_key, reverse=True)
 		page_rows = combined[offset : offset + page_len]

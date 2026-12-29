@@ -16,6 +16,7 @@ from propms.api.v1.payments.workflows import (
 	get_mobile_cart_pos_profile_name,
 )
 from propms.api.v1.payments.handlers_sales_order_pos import _allocate_pos_payment_amount
+from propms.api.v1.imbank.checkout import paid_via_label
 from propms.api.v1.payments.settle_claim import (
 	CLAIM_ALREADY_SETTLED,
 	CLAIM_IN_PROGRESS,
@@ -71,7 +72,7 @@ def settle_amount_pos(txn, order_id, selcom_ref=None, amount=None, raw_payload=N
 		frappe.db.rollback()
 		try:
 			if txn and txn.name:
-				frappe.db.set_value("Selcom Payment Transaction Log", txn.name, "status", "Pending")
+				frappe.db.set_value(txn.doctype, txn.name, "status", "Pending")
 				frappe.db.commit()
 		except Exception:
 			pass
@@ -188,8 +189,8 @@ def _settle_amount_pos_locked(txn, order_id, selcom_ref=None, amount=None, raw_p
 	order_key = (order_id or txn.order_id or "").strip()
 	svc_name = intent.get("amount_service") or lease_item
 	invoice.remarks = (
-		"Mobile {0} purchase. Paid via Selcom ({1}). Order: {2}.".format(
-			svc_name, selcom_ref or order_key, order_key
+		"Mobile {0} purchase. Paid via {1} ({2}). Order: {3}.".format(
+			svc_name, paid_via_label(txn), selcom_ref or order_key, order_key
 		)
 	)
 	if order_key and invoice.meta.has_field("selcom_order_id"):
@@ -253,7 +254,7 @@ def _load_intent(txn):
 def _release_claim_to_pending(txn, reason):
 	try:
 		frappe.db.set_value(
-			"Selcom Payment Transaction Log",
+			txn.doctype,
 			txn.name,
 			{"status": "Pending", "error_message": reason},
 		)

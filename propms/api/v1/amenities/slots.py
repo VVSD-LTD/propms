@@ -198,7 +198,7 @@ def get_amenity_day_availability(amenity=None, booking_date=None):
 			return {"status": "error", "message": "Valid amenity is required"}
 
 		from propms.api.v1.amenities.list import _is_amenity_staff
-		from propms.api.v1.amenities.overlap import compute_free_gaps
+		from propms.api.v1.amenities.overlap import booking_time_step, compute_free_gaps
 
 		doc = frappe.get_doc("Amenity", amenity)
 		if not doc.is_active:
@@ -209,11 +209,11 @@ def get_amenity_day_availability(amenity=None, booking_date=None):
 			return {"status": "error", "message": _("Amenity is not published yet")}
 
 		from propms.api.v1.amenities.lifecycle import (
-			reconcile_stale_open_amenity_requests,
+			reconcile_amenity_payment_holds,
 			reconcile_stale_pending_amenity_bookings,
 		)
 		reconcile_stale_pending_amenity_bookings()
-		reconcile_stale_open_amenity_requests()
+		reconcile_amenity_payment_holds()
 
 		target_date = getdate(booking_date or nowdate())
 		today_date = getdate(nowdate())
@@ -251,9 +251,8 @@ def get_amenity_day_availability(amenity=None, booking_date=None):
 				"holiday_description": hours.get("holiday_description"),
 				"open_time": None,
 				"close_time": None,
-				"booking_time_step_mins": max(
-					1,
-					cint(getattr(doc, "booking_time_step_mins", None) or doc.slot_duration_mins or 30),
+				"booking_time_step_mins": booking_time_step(
+					getattr(doc, "booking_time_step_mins", None)
 				),
 				"cleanup_buffer_mins": 0,
 				"auto_approval": cint(getattr(doc, "auto_approval", 0) or 0),
@@ -268,7 +267,7 @@ def get_amenity_day_availability(amenity=None, booking_date=None):
 
 		open_t = hours["open_time"]
 		close_t = hours["close_time"]
-		step = max(1, cint(getattr(doc, "booking_time_step_mins", None) or doc.slot_duration_mins or 30))
+		step = booking_time_step(getattr(doc, "booking_time_step_mins", None))
 		# No post-booking grace period — next booking may start at previous end.
 		buffer_mins = 0
 

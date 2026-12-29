@@ -54,6 +54,10 @@ class SettlementLockBusy(Exception):
 		super(SettlementLockBusy, self).__init__("Settlement lock busy: {0}".format(key))
 
 
+def _txn_doctype(txn):
+	return getattr(txn, "doctype", None) or "Selcom Payment Transaction Log"
+
+
 def claim_payment_settlement(txn, stale_seconds=STALE_PROCESSING_SECONDS):
 	"""Claim the right to settle one Selcom Payment Transaction Log (call under settlement_lock).
 
@@ -72,7 +76,7 @@ def claim_payment_settlement(txn, stale_seconds=STALE_PROCESSING_SECONDS):
 	existing_si = find_invoice_for_order(txn.order_id)
 	if existing_si and not _has_linked_invoice(txn):
 		frappe.db.set_value(
-			"Selcom Payment Transaction Log",
+			_txn_doctype(txn),
 			txn.name,
 			{"sales_invoice": existing_si, "status": "Processing"},
 			update_modified=True,
@@ -94,7 +98,7 @@ def claim_payment_settlement(txn, stale_seconds=STALE_PROCESSING_SECONDS):
 	# Stale Processing with no SI — reopen so atomic claim can win
 	if txn.status == "Processing" and _is_stale_processing(txn, stale_seconds):
 		frappe.db.set_value(
-			"Selcom Payment Transaction Log",
+			_txn_doctype(txn),
 			txn.name,
 			"status",
 			"Pending",
@@ -106,14 +110,17 @@ def claim_payment_settlement(txn, stale_seconds=STALE_PROCESSING_SECONDS):
 	# Atomic compare-and-set: only one connection can flip Pending → Processing
 	now = now_datetime()
 	user = frappe.session.user or "Administrator"
+	doctype = _txn_doctype(txn)
+	if doctype not in ("Selcom Payment Transaction Log", "IM Payment Transaction"):
+		frappe.throw("Unsupported payment transaction")
 	frappe.db.sql(
 		"""
-		UPDATE `tabSelcom Payment Transaction Log`
+		UPDATE `tab{doctype}`
 		SET status = 'Processing', modified = %s, modified_by = %s
 		WHERE name = %s
 		  AND status IN ('Pending', 'Failed')
 		  AND IFNULL(sales_invoice, '') = ''
-		""",
+		""".format(doctype=doctype),
 		(now, user, txn.name),
 	)
 	frappe.db.commit()
@@ -134,7 +141,7 @@ def bind_invoice_to_txn(txn, invoice_name):
 	if not txn or not invoice_name:
 		return
 	frappe.db.set_value(
-		"Selcom Payment Transaction Log",
+		_txn_doctype(txn),
 		txn.name,
 		{
 			"sales_invoice": invoice_name,
@@ -157,7 +164,8 @@ def mark_txn_success(txn_name, invoice_name, selcom_ref=None, order_id=None, raw
 	}
 	if raw_payload is not None:
 		vals["ipn_payload"] = frappe.as_json(raw_payload)
-	frappe.db.set_value("Selcom Payment Transaction Log", txn_name, vals, update_modified=True)
+	doctype = "IM Payment Transaction" if frappe.db.exists("IM Payment Transaction", txn_name) else "Selcom Payment Transaction Log"
+	frappe.db.set_value(doctype, txn_name, vals, update_modified=True)
 	frappe.db.commit()
 
 

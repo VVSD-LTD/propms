@@ -51,6 +51,12 @@
   "sales_invoice",
   "selcom_order_id",
   "paid_on",
+  "hold_expires_at",
+  "processing_expires_at",
+  "payment_provider",
+  "payment_method",
+  "requires_reconciliation",
+  "reconciliation_note",
   "connections_tab"
  ],
  "fields": [
@@ -366,6 +372,44 @@
    "fieldname": "paid_on",
    "fieldtype": "Datetime",
    "label": "Paid On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "hold_expires_at",
+   "fieldtype": "Datetime",
+   "label": "Hold Expires At",
+   "read_only": 1
+  },
+  {
+   "fieldname": "processing_expires_at",
+   "fieldtype": "Datetime",
+   "label": "Processing Expires At",
+   "read_only": 1
+  },
+  {
+   "fieldname": "payment_provider",
+   "fieldtype": "Data",
+   "label": "Payment Provider",
+   "read_only": 1
+  },
+  {
+   "fieldname": "payment_method",
+   "fieldtype": "Data",
+   "label": "Payment Method",
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "requires_reconciliation",
+   "fieldtype": "Check",
+   "in_standard_filter": 1,
+   "label": "Requires Reconciliation",
+   "read_only": 1
+  },
+  {
+   "fieldname": "reconciliation_note",
+   "fieldtype": "Small Text",
+   "label": "Reconciliation Note",
    "read_only": 1
   },
   {

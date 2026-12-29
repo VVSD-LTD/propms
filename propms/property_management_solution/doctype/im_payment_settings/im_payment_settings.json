@@ -1,0 +1,165 @@
+{
+ "actions": [],
+ "creation": "2026-11-27 10:00:00",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "general_section",
+  "enabled",
+  "sender_code",
+  "customer_name",
+  "column_break_1",
+  "signature_mode",
+  "channel",
+  "credentials_section",
+  "client_id",
+  "client_secret",
+  "column_break_cred",
+  "hmac_secret",
+  "authorization_header",
+  "authorization_scheme",
+  "urls_section",
+  "token_url",
+  "collection_url",
+  "callback_section",
+  "callback_url"
+ ],
+ "fields": [
+  {
+   "fieldname": "general_section",
+   "fieldtype": "Section Break",
+   "label": "I&M Collection (sandbox)"
+  },
+  {
+   "default": "0",
+   "description": "Turn I&M on or off. Selcom and any other provider keep their own settings.",
+   "fieldname": "enabled",
+   "fieldtype": "Check",
+   "label": "Enabled"
+  },
+  {
+   "description": "Registered short code from I&M. Sent as header.sender.",
+   "fieldname": "sender_code",
+   "fieldtype": "Data",
+   "label": "Sender Short Code"
+  },
+  {
+   "description": "Must match one active customer name already registered at I&M.",
+   "fieldname": "customer_name",
+   "fieldtype": "Data",
+   "label": "Registered Customer Name"
+  },
+  {
+   "fieldname": "column_break_1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "NONE",
+   "description": "Use the mode I&M enables on our account. HMAC and RSA stay blocked until they send the signing example.",
+   "fieldname": "signature_mode",
+   "fieldtype": "Select",
+   "label": "Signature Mode",
+   "options": "NONE\nHMAC\nRSA"
+  },
+  {
+   "default": "API",
+   "fieldname": "channel",
+   "fieldtype": "Select",
+   "label": "Channel",
+   "options": "API\nMOBILE\nINTERNET\nBRANCH"
+  },
+  {
+   "fieldname": "credentials_section",
+   "fieldtype": "Section Break",
+   "label": "Credentials from I&M"
+  },
+  {
+   "fieldname": "client_id",
+   "fieldtype": "Data",
+   "label": "Client ID"
+  },
+  {
+   "fieldname": "client_secret",
+   "fieldtype": "Password",
+   "label": "Client Secret"
+  },
+  {
+   "fieldname": "column_break_cred",
+   "fieldtype": "Column Break"
+  },
+  {
+   "description": "Only if I&M sets Signature to HMAC and sends the secret plus a worked example.",
+   "fieldname": "hmac_secret",
+   "fieldtype": "Password",
+   "label": "HMAC Secret"
+  },
+  {
+   "default": "Authorization",
+   "description": "The collection document says to send the access token, but it does not name the header. Keep Authorization unless I&M specifies another name.",
+   "fieldname": "authorization_header",
+   "fieldtype": "Data",
+   "label": "Token Header Name"
+  },
+  {
+   "default": "Bearer",
+   "description": "Text placed before the token. Leave Bearer unless I&M says the token is sent with no scheme.",
+   "fieldname": "authorization_scheme",
+   "fieldtype": "Data",
+   "label": "Token Scheme"
+  },
+  {
+   "fieldname": "urls_section",
+   "fieldtype": "Section Break",
+   "label": "Sandbox URLs"
+  },
+  {
+   "default": "https://dev-api.ds.imbank.com:2284/TZOAuthTokenService/1.0/GetToken",
+   "description": "Token URL from the I&M collection document (sandbox).",
+   "fieldname": "token_url",
+   "fieldtype": "Data",
+   "label": "Token URL"
+  },
+  {
+   "default": "https://dev-api.ds.imbank.com:2284/TZP2GPayment/1.0/TZCollectionSystem",
+   "description": "Sandbox collection URL confirmed by I&M.",
+   "fieldname": "collection_url",
+   "fieldtype": "Data",
+   "label": "Collection URL"
+  },
+  {
+   "fieldname": "callback_section",
+   "fieldtype": "Section Break",
+   "label": "Callback URL to send to I&M"
+  },
+  {
+   "description": "Give this HTTPS URL to I&M so they can whitelist it. It is also sent on every control-number request.",
+   "fieldname": "callback_url",
+   "fieldtype": "Data",
+   "label": "Callback URL",
+   "read_only": 1
+  }
+ ],
+ "issingle": 1,
+ "links": [],
+ "modified": "2026-11-27 10:00:00",
+ "modified_by": "Administrator",
+ "module": "Property Management Solution",
+ "name": "IM Payment Settings",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "print": 1,
+   "read": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}

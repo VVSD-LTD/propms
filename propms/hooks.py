@@ -187,8 +187,12 @@ scheduler_events = {
         "00 12 * * *": ["propms.lease_invoice.enqueue_lease_invoice_auto_create"],
         "*/5 * * * *": ["propms.property_management_solution.doctype.dynamic_auto_email_report.dynamic_auto_email_report.send_scheduled_reports"],
         "*/15 * * * *": [
-            "propms.property_management_solution.doctype.afritrack_meter_sync.afritrack_meter_sync.scheduled_afritrack_meter_sync"
+            "propms.property_management_solution.doctype.afritrack_meter_sync.afritrack_meter_sync.scheduled_afritrack_meter_sync",
+            "propms.api.v1.imbank.checkout.expire_imbank_transactions",
+            "propms.api.v1.payments.cleanup_transaction_logs.expire_abandoned_selcom_checkouts",
         ],
+        # Release expired amenity holds and reconcile in-flight amenity payments
+        "*/2 * * * *": ["propms.api.v1.amenities.lifecycle.reconcile_amenity_payment_holds"],
         # Auto-complete amenity bookings whose slot end time has passed
         "15 * * * *": ["propms.api.v1.amenities.lifecycle.complete_past_confirmed_bookings"],
         # "*/1 * * * *": ["propms.api.v1.payments.services.auto_reconcile_pending_payments"],

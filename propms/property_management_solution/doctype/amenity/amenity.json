@@ -32,6 +32,9 @@
   "auto_approval",
   "require_payment",
   "payment_hold_minutes",
+  "selcom_processing_minutes",
+  "imbank_processing_minutes",
+  "payment_reconciliation_minutes",
   "cancel_before_hours",
   "column_break_rules",
   "allow_recurring",
@@ -181,8 +184,8 @@
    "fieldtype": "Column Break"
   },
   {
-   "default": "30",
-   "description": "Start and end times must align to this step (e.g. 30 = :00 or :30 only).",
+   "default": "0",
+   "description": "Start and end times must align to this step. 0 means on the hour only (:00). 1 allows every minute. 30 allows :00 and :30.",
    "fieldname": "booking_time_step_mins",
    "fieldtype": "Int",
    "label": "Booking Time Step (Minutes)",
@@ -237,10 +240,37 @@
   {
    "default": "15",
    "depends_on": "eval:doc.require_payment",
-   "description": "Minutes an unpaid/pending mobile payment hold keeps the slot. After this, the Open request expires and the slot frees. Also expires at booking start if still unpaid. 0 = only expire at booking start (not recommended).",
+   "description": "Minutes an unpaid mobile payment hold keeps the slot. After checkout starts, the original countdown no longer releases the slot. 0 = only expire at booking start (not recommended).",
    "fieldname": "payment_hold_minutes",
    "fieldtype": "Int",
    "label": "Payment Hold (Minutes)",
+   "non_negative": 1
+  },
+  {
+   "default": "15",
+   "depends_on": "eval:doc.require_payment",
+   "description": "Minutes a Selcom checkout keeps the slot after payment starts, even if the original hold has ended.",
+   "fieldname": "selcom_processing_minutes",
+   "fieldtype": "Int",
+   "label": "Selcom Processing (Minutes)",
+   "non_negative": 1
+  },
+  {
+   "default": "60",
+   "depends_on": "eval:doc.require_payment",
+   "description": "Minutes an I&M TanQR checkout keeps the slot after payment starts. TanQR can stay payable longer than a mobile-money prompt.",
+   "fieldname": "imbank_processing_minutes",
+   "fieldtype": "Int",
+   "label": "I&M Processing (Minutes)",
+   "non_negative": 1
+  },
+  {
+   "default": "15",
+   "depends_on": "eval:doc.require_payment",
+   "description": "Extra minutes after the processing deadline to reconcile an unresolved payment before the slot is released.",
+   "fieldname": "payment_reconciliation_minutes",
+   "fieldtype": "Int",
+   "label": "Payment Reconciliation (Minutes)",
    "non_negative": 1
   },
   {

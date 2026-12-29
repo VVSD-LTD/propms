@@ -133,7 +133,12 @@ def _settle_sales_invoice_payment_locked(
 
 	ref_candidates = _ref_candidates(selcom_ref, order_id, txn)
 	reference_no = str(selcom_ref or order_id)
-	mode_of_payment = "Selcom" if frappe.db.exists("Mode of Payment", "Selcom") else None
+	from propms.api.v1.imbank.checkout import is_imbank_txn
+
+	if is_imbank_txn(txn) and frappe.db.exists("Mode of Payment", "I&M"):
+		mode_of_payment = "I&M"
+	else:
+		mode_of_payment = "Selcom" if frappe.db.exists("Mode of Payment", "Selcom") else None
 
 	paid_to_account = settings.get("default_bank_account")
 	if not paid_to_account or not frappe.db.exists("Account", paid_to_account):
@@ -433,6 +438,10 @@ def _mark_txn_success(txn, inv, reference_no, pe_name, raw_payload):
 		txn.reference_name = inv.name
 	if raw_payload:
 		txn.ipn_payload = frappe.as_json(raw_payload)
+		body = raw_payload.get("body") if isinstance(raw_payload, dict) else None
+		bank_status = (body or {}).get("billStatus") if isinstance(body, dict) else None
+		if bank_status and txn.meta.has_field("bill_status"):
+			txn.bill_status = bank_status
 	txn.error_message = None
 	txn.save(ignore_permissions=True)
 	frappe.db.commit()

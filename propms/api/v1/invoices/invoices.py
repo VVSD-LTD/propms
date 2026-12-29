@@ -1045,8 +1045,9 @@ def initiate_invoice_payment(invoice_name=None, amount=None, phone_number=None, 
 
     inv = _check_invoice_access(invoice_name)
 
-    from propms.api.v1.payments.invoice_amount import money, payment_limits, resolve_invoice_pay_amount
+    from propms.api.v1.payments.invoice_amount import money, payment_limits, replace_pending_invoice_checkouts, resolve_invoice_pay_amount
 
+    replace_pending_invoice_checkouts(inv.name)
     outstanding = money(inv.outstanding_amount)
     pay_amount, amount_err = resolve_invoice_pay_amount(
         amount, outstanding, invoice_name=inv.name

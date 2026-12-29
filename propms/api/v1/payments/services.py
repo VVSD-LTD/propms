@@ -8,6 +8,25 @@ from propms.custom.lease import get_tenant_context_for_user
 from propms.api.v1.payments.selcom_client import SelcomClient, get_selcom_settings
 
 
+def _find_payment_txn(order_id):
+    """I&M records live on IM Payment Transaction. Selcom records stay on their own log."""
+    order_id = (order_id or "").strip()
+    if not order_id:
+        return None
+    if frappe.db.exists("DocType", "IM Payment Transaction"):
+        if frappe.db.exists("IM Payment Transaction", order_id):
+            return frappe.get_doc("IM Payment Transaction", order_id)
+        im_name = frappe.db.get_value("IM Payment Transaction", {"order_id": order_id}, "name")
+        if im_name:
+            return frappe.get_doc("IM Payment Transaction", im_name)
+    if frappe.db.exists("Selcom Payment Transaction Log", order_id):
+        return frappe.get_doc("Selcom Payment Transaction Log", order_id)
+    selcom_name = frappe.db.get_value("Selcom Payment Transaction Log", {"order_id": order_id}, "name")
+    if selcom_name:
+        return frappe.get_doc("Selcom Payment Transaction Log", selcom_name)
+    return None
+
+
 def _normalize_phone_number(phone):
     """Normalize phone number to 255XXXXXXXXX format."""
     if not phone:
@@ -54,7 +73,9 @@ def _check_invoice_access(invoice_name):
 
 
 @frappe.whitelist(methods=["POST"])
-def initiate_payment(invoice_name=None, amount=None, payment_method="MOBILE_MONEY", phone_number=None):
+def initiate_payment(
+    invoice_name=None, amount=None, payment_method="MOBILE_MONEY", phone_number=None, payment_provider=None
+):
     """Initiate a Selcom payment for a Sales Invoice.
 
     Args:
@@ -70,6 +91,7 @@ def initiate_payment(invoice_name=None, amount=None, payment_method="MOBILE_MONE
     invoice_name = (invoice_name or req.get("invoice_name") or req.get("invoice_id") or req.get("sales_invoice") or "").strip()
     amount_val = amount if amount is not None else req.get("amount")
     payment_method = (payment_method or req.get("payment_method") or req.get("channel") or "MOBILE_MONEY").upper()
+    payment_provider = payment_provider or req.get("payment_provider")
     phone_number = (phone_number or req.get("phone_number") or req.get("phone") or req.get("msisdn") or "").strip()
 
     if not invoice_name:
@@ -96,6 +118,28 @@ def initiate_payment(invoice_name=None, amount=None, payment_method="MOBILE_MONE
             "mobile_status": "withholding",
             "allow_payment": 0,
         }
+
+    from propms.api.v1.payments.providers import PROVIDER_IMBANK, resolve_provider
+
+    if resolve_provider(payment_provider, payment_method) == PROVIDER_IMBANK:
+        from propms.api.v1.imbank.checkout import resume_open_imbank_payment
+
+        resumed = resume_open_imbank_payment(
+            reference_doctype="Sales Invoice",
+            reference_name=inv.name,
+            sales_invoice=inv.name,
+        )
+        if resumed:
+            from propms.api.v1.payments.invoice_amount import _cancel_pending_selcom
+
+            _cancel_pending_selcom(inv.name)
+            frappe.db.commit()
+            return resumed
+
+    from propms.api.v1.payments.invoice_amount import replace_pending_invoice_checkouts
+
+    replace_pending_invoice_checkouts(inv.name)
+
     outstanding = due["total_amount_due"]
     pay_amount, amount_err = resolve_invoice_pay_amount(
         amount_val, outstanding, invoice_name=inv.name
@@ -103,6 +147,42 @@ def initiate_payment(invoice_name=None, amount=None, payment_method="MOBILE_MONE
     if amount_err:
         return {"status": "error", "message": str(amount_err)}
     pay_split = split_payment_toward_principal_and_penalty(pay_amount, inv.name)
+
+    from propms.api.v1.imbank.checkout import start_imbank_checkout
+    from propms.api.v1.payments.providers import PROVIDER_IMBANK, provider_disabled_message, resolve_provider
+    from propms.api.v1.payments.workflows import WORKFLOW_SALES_INVOICE_PAYMENT
+
+    if resolve_provider(payment_provider, payment_method) == PROVIDER_IMBANK:
+        disabled = provider_disabled_message(PROVIDER_IMBANK)
+        if disabled:
+            return {"status": "error", "message": disabled}
+        method = (payment_method or "").strip().upper()
+        if method in ("", "MOBILE_MONEY"):
+            method = "TANQR"
+        if method not in ("TANQR", "IMBANK", "I&M", "IANDM"):
+            return {"status": "error", "message": "I&M supports TanQR only."}
+        return start_imbank_checkout(
+            reference_doctype="Sales Invoice",
+            reference_name=inv.name,
+            customer=inv.customer,
+            amount=pay_amount,
+            currency=inv.currency or "TZS",
+            payment_workflow=WORKFLOW_SALES_INVOICE_PAYMENT,
+            payment_method=payment_method,
+            phone_number=phone_number,
+            buyer_remarks="Invoice {0}".format(inv.name),
+            merchant_remarks="Viva Towers Invoice",
+            sales_invoice=inv.name,
+            extra_raw_request={
+                "invoice": inv.name,
+                "principal_outstanding": due["principal_outstanding"],
+                "penalty_amount_due": due["penalty_amount_due"],
+                "total_amount_due": due["total_amount_due"],
+                "to_principal": pay_split["to_principal"],
+                "to_penalty": pay_split["to_penalty"],
+                "is_partial": 1 if money(pay_amount) < outstanding else 0,
+            },
+        )
 
     # Normalize phone
     clean_phone = _normalize_phone_number(phone_number)
@@ -393,16 +473,40 @@ def get_payment_status(order_id=None, transaction_id=None):
     if not order_id:
         return {"status": "error", "message": "order_id is required"}
 
-    # Look up by order_id or transaction name
-    if frappe.db.exists("Selcom Payment Transaction Log", order_id):
-        txn = frappe.get_doc("Selcom Payment Transaction Log", order_id)
-    elif frappe.db.exists("Selcom Payment Transaction Log", {"order_id": order_id}):
-        txn = frappe.get_doc("Selcom Payment Transaction Log", {"order_id": order_id})
-    else:
+    txn = _find_payment_txn(order_id)
+    if not txn:
         return {"status": "error", "message": "Payment transaction not found"}
 
+    from propms.api.v1.imbank.checkout import is_imbank_txn
+
     # If transaction is already resolved, return status directly
-    if txn.status in ("Success", "Failed", "Cancelled"):
+    if txn.status in ("Success", "Failed", "Cancelled", "Expired"):
+        result = {
+            "status": "success",
+            "order_id": txn.order_id,
+            "transaction_status": txn.status,
+            "payment_workflow": getattr(txn, "payment_workflow", None),
+            "reference_doctype": getattr(txn, "reference_doctype", None),
+            "reference_name": getattr(txn, "reference_name", None),
+            "invoice_name": txn.sales_invoice,
+            "sales_order": getattr(txn, "sales_order", None),
+            "customer": txn.customer,
+            "amount": txn.amount,
+            "currency": txn.currency,
+            "payment_entry": txn.payment_entry,
+            "selcom_reference": txn.selcom_reference,
+        }
+        if is_imbank_txn(txn):
+            result["payment_method"] = "IMBANK"
+            result["control_number"] = txn.order_id
+            result["tanqr_reference"] = txn.selcom_reference
+        return result
+
+    if is_imbank_txn(txn):
+        from propms.api.v1.imbank.checkout import sync_imbank_txn
+
+        sync_imbank_txn(txn)
+        txn.reload()
         return {
             "status": "success",
             "order_id": txn.order_id,
@@ -412,10 +516,15 @@ def get_payment_status(order_id=None, transaction_id=None):
             "reference_name": getattr(txn, "reference_name", None),
             "invoice_name": txn.sales_invoice,
             "sales_order": getattr(txn, "sales_order", None),
+            "customer": txn.customer,
             "amount": txn.amount,
             "currency": txn.currency,
             "payment_entry": txn.payment_entry,
-            "selcom_reference": txn.selcom_reference,
+            "payment_method": "IMBANK",
+            "control_number": txn.order_id,
+            "tanqr_reference": txn.selcom_reference,
+            "bill_status": txn.bill_status or None,
+            "error_message": txn.error_message,
         }
 
     # Query gateway for live status
@@ -474,20 +583,28 @@ def cancel_payment(order_id=None):
     if not order_id:
         return {"status": "error", "message": "order_id is required"}
 
-    if not frappe.db.exists("Selcom Payment Transaction Log", {"order_id": order_id}):
+    txn = _find_payment_txn(order_id)
+    if not txn:
         return {"status": "error", "message": "Payment transaction not found"}
-
-    txn = frappe.get_doc("Selcom Payment Transaction Log", {"order_id": order_id})
     if txn.status == "Success":
         return {"status": "error", "message": "Cannot cancel an already completed transaction"}
 
+    from propms.api.v1.imbank.checkout import is_imbank_txn
+
     client = SelcomClient()
-    if client.enabled:
+    if client.enabled and not is_imbank_txn(txn):
         client.delete("/v1/checkout/cancel-order", {"order_id": order_id})
 
     txn.status = "Cancelled"
     txn.save(ignore_permissions=True)
     frappe.db.commit()
+
+    try:
+        from propms.api.v1.amenities.hold import apply_amenity_payment_cancel
+
+        apply_amenity_payment_cancel(txn)
+    except Exception:
+        frappe.log_error(frappe.get_traceback(), "amenity cancel_payment")
 
     return {
         "status": "success",
@@ -496,62 +613,74 @@ def cancel_payment(order_id=None):
     }
 
 
+@frappe.whitelist(methods=["POST"])
+def initiate_reference_payment(
+    reference_doctype=None,
+    reference_name=None,
+    payment_workflow=None,
+    amount=None,
+    payment_method="MOBILE_MONEY",
+    phone_number=None,
+    payment_provider=None,
+):
+    """Pay a linked document through Selcom, or through I&M when payment_method is IMBANK."""
+    if frappe.session.user == "Guest":
+        frappe.throw(_("Authentication required"), frappe.AuthenticationError)
+
+    req = getattr(frappe, "form_dict", None) or {}
+    reference_doctype = (reference_doctype or req.get("reference_doctype") or "").strip()
+    reference_name = (reference_name or req.get("reference_name") or "").strip()
+    payment_workflow = (payment_workflow or req.get("payment_workflow") or "").strip()
+    amount_val = amount if amount is not None else req.get("amount")
+    payment_method = payment_method or req.get("payment_method") or req.get("channel") or "MOBILE_MONEY"
+    payment_provider = payment_provider or req.get("payment_provider")
+    phone_number = phone_number or req.get("phone_number") or req.get("phone") or ""
+
+    if reference_doctype != "Sales Order" or not reference_name:
+        return {"status": "error", "message": "reference_doctype Sales Order and reference_name are required"}
+    if not frappe.db.exists("Sales Order", reference_name):
+        return {"status": "error", "message": "Sales Order {0} not found".format(reference_name)}
+
+    so = frappe.get_doc("Sales Order", reference_name)
+    pay_amount = flt(amount_val) if amount_val not in (None, "") and flt(amount_val) > 0 else flt(so.grand_total)
+    from propms.api.v1.payments.checkout import start_selcom_checkout
+    from propms.api.v1.payments.workflows import WORKFLOW_SALES_ORDER_POS
+
+    return start_selcom_checkout(
+        reference_doctype="Sales Order",
+        reference_name=so.name,
+        customer=so.customer,
+        amount=pay_amount,
+        currency=so.currency or "TZS",
+        payment_workflow=payment_workflow or WORKFLOW_SALES_ORDER_POS,
+        payment_method=payment_method,
+        payment_provider=payment_provider,
+        phone_number=phone_number,
+        buyer_remarks="Sales Order {0}".format(so.name),
+        merchant_remarks="Viva Towers Water",
+        sales_order=so.name,
+        extra_raw_request={
+            "sales_order": so.name,
+            "mobile_order_type": getattr(so, "mobile_order_type", None),
+        },
+    )
+
+
 @frappe.whitelist(allow_guest=True, methods=["GET", "POST"])
 def get_payment_methods():
-    """Return list of enabled payment methods and configurations for the mobile app."""
-    settings = get_selcom_settings()
-    enabled = bool(settings.get("enabled", 1))
+    """Return payment providers. Each provider lists only its own methods."""
+    from propms.api.v1.payments.providers import list_providers
 
-    methods = [
-        {
-            "id": "MOBILE_MONEY",
-            "title": "Mobile Money",
-            "subtitle": "Instant USSD Push (M-Pesa, Tigo, Airtel, HaloPesa)",
-            "icon": "phone_android",
-            "enabled": enabled,
-            "providers": [
-                {"name": "Vodacom M-Pesa", "code": "MPESA", "prefix": ["074", "075", "076"]},
-                {"name": "Mixx by Yas (Tigo)", "code": "TIGO", "prefix": ["071", "065", "067"]},
-                {"name": "Airtel Money", "code": "AIRTEL", "prefix": ["068", "069", "078"]},
-                {"name": "HaloPesa", "code": "HALOPESA", "prefix": ["062"]},
-            ],
-        },
-        {
-            "id": "CARD",
-            "title": "Credit / Debit Card",
-            "subtitle": "Visa, Mastercard, UnionPay (3D-Secure)",
-            "icon": "credit_card",
-            "enabled": enabled,
-            "providers": [
-                {"name": "Visa", "code": "VISA"},
-                {"name": "Mastercard", "code": "MASTERCARD"},
-            ],
-        },
-        {
-            "id": "QR_CODE",
-            "title": "QR Code (TanQR / Masterpass)",
-            "subtitle": "Scan & Pay with any Tanzanian Banking App",
-            "icon": "qr_code_scanner",
-            "enabled": enabled,
-            "providers": [
-                {"name": "TanQR (National Standard)", "code": "TANQR"},
-                {"name": "Masterpass QR", "code": "MASTERPASS"},
-            ],
-        },
-        {
-            "id": "HOSTED",
-            "title": "All Payment Options",
-            "subtitle": "Selcom Secure Web Checkout",
-            "icon": "language",
-            "enabled": enabled,
-        },
-    ]
-
+    providers = list_providers()
+    selcom = next((row for row in providers if row["id"] == "SELCOM"), {})
+    imbank = next((row for row in providers if row["id"] == "IMBANK"), {})
     return {
         "status": "success",
-        "gateway_enabled": enabled,
         "currency": "TZS",
-        "methods": methods,
+        "gateway_enabled": bool(selcom.get("enabled")),
+        "imbank_enabled": bool(imbank.get("enabled")),
+        "providers": providers,
+        "methods": selcom.get("methods") or [],
     }
 
 
@@ -692,6 +821,9 @@ def pay_with_stored_card(invoice_name=None, card_token=None, amount=None, cvv=No
 
         due = invoice_due_breakdown(inv.name)
         outstanding = due["total_amount_due"]
+        from propms.api.v1.payments.invoice_amount import replace_pending_invoice_checkouts
+
+        replace_pending_invoice_checkouts(inv.name)
         pay_amount, amount_err = resolve_invoice_pay_amount(
             amount_val, outstanding, invoice_name=inv.name
         )

@@ -36,10 +36,30 @@ def expand_end_with_buffer(end_time, buffer_mins):
 	return _format_hms(_parse_hms(end_time) + buf * 60)
 
 
+def booking_time_step(value):
+	"""Minutes between allowed times. 0 means on the hour (:00). Missing value is 0."""
+	if value in (None, ""):
+		return 0
+	try:
+		step = int(value)
+	except (TypeError, ValueError):
+		return 0
+	return step if step > 0 else 0
+
+
 def is_time_on_step(time_str, step_mins):
-	step = max(1, int(step_mins or 1))
+	step = booking_time_step(step_mins)
 	secs = _parse_hms(time_str)
+	if step == 0:
+		return (secs % 3600) == 0
 	return (secs % (step * 60)) == 0
+
+
+def time_step_error(step_mins):
+	step = booking_time_step(step_mins)
+	if step == 0:
+		return "Start and end times must be on the hour (:00)"
+	return "Start and end times must align to {0}-minute steps".format(step)
 
 
 def compute_free_gaps(open_time, close_time, busy):

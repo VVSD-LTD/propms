@@ -23,6 +23,7 @@ from propms.api.v1.payments.workflows import (
 	get_mobile_cart_pos_profile_name,
 )
 from propms.api.v1.payments.handlers_sales_order_pos import _allocate_pos_payment_amount
+from propms.api.v1.imbank.checkout import paid_via_label
 from propms.api.v1.payments.settle_claim import (
 	CLAIM_ALREADY_SETTLED,
 	CLAIM_IN_PROGRESS,
@@ -82,7 +83,7 @@ def settle_electricity_pos(txn, order_id, selcom_ref=None, amount=None, raw_payl
 				si = (txn.sales_invoice or "").strip()
 				if si and frappe.db.exists("Sales Invoice", si):
 					frappe.db.set_value(
-						"Selcom Payment Transaction Log",
+						txn.doctype,
 						txn.name,
 						{
 							"status": "Processing",
@@ -92,7 +93,7 @@ def settle_electricity_pos(txn, order_id, selcom_ref=None, amount=None, raw_payl
 					)
 				else:
 					frappe.db.set_value(
-						"Selcom Payment Transaction Log",
+						txn.doctype,
 						txn.name,
 						{
 							"status": "Pending",
@@ -259,7 +260,7 @@ def _settle_electricity_pos_locked(txn, order_id, selcom_ref=None, amount=None, 
 
 	invoice.remarks = (
 		f"Mobile electricity purchase. Meter: {meter_number or '-'}. "
-		f"Paid via Selcom ({selcom_ref or order_id}). "
+		f"Paid via {paid_via_label(txn)} ({selcom_ref or order_id}). "
 		f"Order: {order_id or txn.order_id}."
 	)
 
@@ -363,7 +364,7 @@ def _release_claim_to_pending(txn, error_message=None):
 	vals = {"status": "Pending"}
 	if error_message:
 		vals["error_message"] = str(error_message)[:140]
-	frappe.db.set_value("Selcom Payment Transaction Log", txn.name, vals, update_modified=True)
+	frappe.db.set_value(txn.doctype, txn.name, vals, update_modified=True)
 	frappe.db.commit()
 	txn.reload()
 
@@ -379,7 +380,7 @@ def _abandon_draft_invoice(txn, invoice, error_message=None):
 		vals = {"status": "Pending", "sales_invoice": None}
 		if error_message:
 			vals["error_message"] = str(error_message)[:140]
-		frappe.db.set_value("Selcom Payment Transaction Log", txn.name, vals, update_modified=True)
+		frappe.db.set_value(txn.doctype, txn.name, vals, update_modified=True)
 		frappe.db.commit()
 		txn.reload()
 

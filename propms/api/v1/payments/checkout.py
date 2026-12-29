@@ -36,6 +36,7 @@ def start_selcom_checkout(
     currency="TZS",
     payment_workflow=WORKFLOW_SALES_INVOICE_PAYMENT,
     payment_method="MOBILE_MONEY",
+    payment_provider=None,
     phone_number=None,
     buyer_remarks=None,
     merchant_remarks=None,
@@ -55,7 +56,46 @@ def start_selcom_checkout(
     if pay_amount <= 0:
         return {"status": "error", "message": "Payment amount must be greater than 0"}
 
+    from propms.api.v1.imbank.checkout import start_imbank_checkout
+    from propms.api.v1.payments.providers import (
+        PROVIDER_IMBANK,
+        provider_disabled_message,
+        resolve_provider,
+    )
+
+    if not payment_provider:
+        payment_provider = (getattr(frappe, "form_dict", None) or {}).get("payment_provider")
+    provider = resolve_provider(payment_provider, payment_method)
+    if provider == PROVIDER_IMBANK:
+        disabled = provider_disabled_message(PROVIDER_IMBANK)
+        if disabled:
+            return {"status": "error", "message": disabled}
+        method = (payment_method or "").strip().upper()
+        if method in ("", "MOBILE_MONEY"):
+            method = "TANQR"
+        if method not in ("TANQR", "IMBANK", "I&M", "IANDM"):
+            return {"status": "error", "message": "I&M supports TanQR only."}
+        return start_imbank_checkout(
+            reference_doctype=reference_doctype,
+            reference_name=reference_name,
+            customer=customer,
+            amount=pay_amount,
+            currency=currency,
+            payment_workflow=payment_workflow,
+            payment_method=payment_method,
+            phone_number=phone_number,
+            buyer_remarks=buyer_remarks,
+            merchant_remarks=merchant_remarks,
+            sales_invoice=sales_invoice,
+            sales_order=sales_order,
+            extra_raw_request=extra_raw_request,
+        )
+
     payment_method = (payment_method or "MOBILE_MONEY").upper()
+    if sales_invoice:
+        from propms.api.v1.payments.invoice_amount import replace_pending_invoice_checkouts
+
+        replace_pending_invoice_checkouts(sales_invoice)
     clean_phone = normalize_phone_number(phone_number)
 
     if not clean_phone:

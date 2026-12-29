@@ -67,3 +67,45 @@ def _delete_by_filters(filters):
 				)
 		frappe.db.commit()
 	return deleted
+
+
+def expire_abandoned_selcom_checkouts(minutes=30):
+	"""Cancel Selcom checkouts left Pending after the payer left the page."""
+	if not frappe.db.exists("DocType", DOCTYPE):
+		return {"status": "skipped"}
+	cutoff = add_to_date(now_datetime(), minutes=-int(minutes))
+	names = frappe.get_all(
+		DOCTYPE,
+		filters={"status": "Pending", "creation": ("<", cutoff)},
+		pluck="name",
+		limit=BATCH_SIZE,
+		order_by="creation asc",
+	)
+	from propms.api.v1.payments.selcom_client import SelcomClient
+
+	client = SelcomClient()
+	cancelled = 0
+	for name in names:
+		try:
+			txn = frappe.get_doc(DOCTYPE, name)
+			if txn.status != "Pending":
+				continue
+			if (txn.payment_workflow or "") == "amenity_pos":
+				from propms.api.v1.amenities.hold import processing_protects_slot
+
+				req_name = txn.reference_name
+				if req_name and frappe.db.exists("Amenity Booking Request", req_name):
+					req = frappe.get_doc("Amenity Booking Request", req_name)
+					if (req.status or "") == "Open" and processing_protects_slot(req):
+						continue
+			if client.enabled:
+				client.delete("/v1/checkout/cancel-order", {"order_id": txn.order_id})
+			txn.status = "Cancelled"
+			txn.error_message = "Cancelled because the checkout was left unfinished."
+			txn.save(ignore_permissions=True)
+			cancelled += 1
+		except Exception:
+			frappe.log_error(frappe.get_traceback(), "expire_abandoned_selcom_checkouts")
+	if cancelled:
+		frappe.db.commit()
+	return {"status": "success", "cancelled": cancelled}

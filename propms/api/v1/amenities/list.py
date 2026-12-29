@@ -250,6 +250,9 @@ def get_amenities(category=None, published=None):
 			a["payment_rates"] = a["rates"]
 			if not a.get("cover_image") and gallery:
 				a["cover_image"] = gallery[0].get("image")
+			from propms.api.v1.amenities.overlap import booking_time_step
+
+			a["booking_time_step_mins"] = booking_time_step(a.get("booking_time_step_mins"))
 			a["day_hours"] = day_hours_by_parent.get(a.name) or []
 			# Derived summary for older mobile clients (not stored on Amenity anymore)
 			open_s, close_s = summary_open_close(a["day_hours"])
@@ -320,7 +323,12 @@ def get_amenity_detail(amenity=None):
 		gallery = _load_amenity_gallery(doc.name)
 		cover_img = doc.cover_image or (gallery[0].get("image") if gallery else None)
 
+		from propms.api.v1.amenities.overlap import booking_time_step
+
 		amenity_data = doc.as_dict()
+		amenity_data["booking_time_step_mins"] = booking_time_step(
+			getattr(doc, "booking_time_step_mins", None)
+		)
 		amenity_data.pop("open_time", None)
 		amenity_data.pop("close_time", None)
 		amenity_data["cover_image"] = cover_img

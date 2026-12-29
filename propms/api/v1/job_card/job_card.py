@@ -553,6 +553,7 @@ def get_user_tickets(status_filter=None, limit=50, offset=0):
             "defect_found",
             "via_customer_portal",
             "sub_contractor",
+            "reporting_person",
         ]
         # Always include standard meta fields even if not defined as DocFields
         fields = [
@@ -786,10 +787,11 @@ def get_property():
 # Create Ticket (Issue) from mobile
 ##############################################################
 @frappe.whitelist()
-def create_ticket(subject=None, description=None, property_name=None, issue_type=None):
+def create_ticket(subject=None, description=None, property_name=None, issue_type=None, reporting_person=None):
     """Create an Issue (jobcard/ticket) from the mobile app.
 
-    Expects: subject, description, property_name (optional if user has one property), issue_type.
+    Expects: subject, description, property_name (optional if user has one property), issue_type,
+    reporting_person (the name of the person reporting the problem).
     - Mobile VIVA Tenant: tenant resolved from logged-in user (Tenant Details -> Tenant -> Customer).
     - Mobile Maintenance roles: can create tickets for any property; customer is derived from the property
       (active lease customer if available, else unit_owner).
@@ -859,6 +861,12 @@ def create_ticket(subject=None, description=None, property_name=None, issue_type
             description = payload.get("description") or description
             property_name = payload.get("property_name") or property_name
             issue_type = payload.get("issue_type") or issue_type
+            reporting_person = (
+                payload.get("reporting_person")
+                or payload.get("reportingPerson")
+                or payload.get("reporting_person_name")
+                or reporting_person
+            )
 
         if frappe.session.user == "Guest":
             frappe.throw(_("Authentication required"), frappe.AuthenticationError)
@@ -867,6 +875,11 @@ def create_ticket(subject=None, description=None, property_name=None, issue_type
             return {"status": "error", "message": "subject is required"}
         if not issue_type or not str(issue_type).strip():
             return {"status": "error", "message": "issue_type is required"}
+        reporting_person = str(reporting_person or "").strip()
+        if not reporting_person:
+            return {"status": "error", "message": "reporting_person is required"}
+        if len(reporting_person) > 140:
+            return {"status": "error", "message": "reporting_person must be 140 characters or fewer"}
 
         roles = frappe.get_roles(frappe.session.user)
         user_type = _get_user_type(roles)
@@ -943,6 +956,7 @@ def create_ticket(subject=None, description=None, property_name=None, issue_type
                 "customer": customer_id,
                 "raised_by": frappe.session.user,
                 "company": company or None,
+                "reporting_person": reporting_person,
             }
         )
         # person_in_charge may be mandatory on Issue; allow creation without it
@@ -998,6 +1012,7 @@ def create_ticket(subject=None, description=None, property_name=None, issue_type
                 "issue_type": issue.issue_type,
                 "property_name": issue.property_name,
                 "customer": issue.customer,
+                "reporting_person": issue.get("reporting_person"),
             },
         }
     except Exception as e:

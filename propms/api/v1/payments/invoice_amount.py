@@ -24,6 +24,9 @@ from frappe.utils import cint, flt
 CURRENCY_PRECISION = 2
 MIN_PAYMENT_AMOUNT = 1.0
 OPEN_TXN_STATUSES = ("Pending", "Processing")
+# Pending is an unfinished checkout and can be replaced by the next attempt.
+# Processing is a settlement already in progress and stays locked.
+BLOCKING_TXN_STATUSES = ("Processing",)
 
 
 def money(value):
@@ -31,13 +34,12 @@ def money(value):
 	return flt(value, CURRENCY_PRECISION)
 
 
-def open_selcom_committed_amount(invoice_name, exclude_order_id=None):
-	"""Sum of open Selcom intents already reserved against this invoice."""
+def _sum_invoice_txn_amounts(invoice_name, statuses, exclude_order_id=None):
 	if not invoice_name:
 		return 0.0
 	filters = {
 		"sales_invoice": invoice_name,
-		"status": ["in", list(OPEN_TXN_STATUSES)],
+		"status": ["in", list(statuses)],
 	}
 	rows = frappe.get_all(
 		"Selcom Payment Transaction Log",
@@ -45,6 +47,15 @@ def open_selcom_committed_amount(invoice_name, exclude_order_id=None):
 		fields=["amount", "order_id"],
 		ignore_permissions=True,
 	)
+	if frappe.db.exists("DocType", "IM Payment Transaction"):
+		rows.extend(
+			frappe.get_all(
+				"IM Payment Transaction",
+				filters=filters,
+				fields=["amount", "order_id"],
+				ignore_permissions=True,
+			)
+		)
 	total = 0.0
 	exclude = (exclude_order_id or "").strip()
 	for row in rows:
@@ -52,6 +63,74 @@ def open_selcom_committed_amount(invoice_name, exclude_order_id=None):
 			continue
 		total += money(row.get("amount"))
 	return money(total)
+
+
+def open_selcom_committed_amount(invoice_name, exclude_order_id=None):
+	"""Sum of settlements already in progress against this invoice."""
+	return _sum_invoice_txn_amounts(
+		invoice_name, BLOCKING_TXN_STATUSES, exclude_order_id=exclude_order_id
+	)
+
+
+def pending_checkout_amount(invoice_name, exclude_order_id=None):
+	"""Sum of unfinished checkouts. The next payment attempt replaces these."""
+	return _sum_invoice_txn_amounts(
+		invoice_name, ("Pending",), exclude_order_id=exclude_order_id
+	)
+
+
+def _cancel_pending_selcom(invoice_name):
+	if not invoice_name or not frappe.db.exists("DocType", "Selcom Payment Transaction Log"):
+		return []
+	from propms.api.v1.payments.selcom_client import SelcomClient
+
+	names = frappe.get_all(
+		"Selcom Payment Transaction Log",
+		filters={"sales_invoice": invoice_name, "status": "Pending"},
+		pluck="name",
+		ignore_permissions=True,
+	)
+	if not names:
+		return []
+	client = SelcomClient()
+	released = []
+	for name in names:
+		txn = frappe.get_doc("Selcom Payment Transaction Log", name)
+		if txn.status != "Pending":
+			continue
+		if client.enabled:
+			try:
+				client.delete("/v1/checkout/cancel-order", {"order_id": txn.order_id})
+			except Exception:
+				frappe.log_error(frappe.get_traceback(), "replace_pending_selcom_checkout")
+		txn.status = "Cancelled"
+		txn.error_message = "Replaced by a new payment attempt."
+		txn.save(ignore_permissions=True)
+		released.append(txn.name)
+	return released
+
+
+def replace_pending_invoice_checkouts(invoice_name):
+	"""Cancel Pending checkouts on every provider so a new attempt can pay this invoice.
+
+	A Processing transaction is left alone. That settlement still locks the amount.
+	"""
+	if not invoice_name:
+		return []
+	released = _cancel_pending_selcom(invoice_name)
+	from propms.api.v1.imbank.checkout import release_imbank_hold
+
+	released.extend(
+		release_imbank_hold(
+			sales_invoice=invoice_name,
+			reference_doctype="Sales Invoice",
+			reference_name=invoice_name,
+		)
+		or []
+	)
+	if released:
+		frappe.db.commit()
+	return released
 
 
 MOBILE_STATUS_LABELS = {
@@ -192,7 +271,7 @@ def compute_mobile_invoice_status(
 
 
 def available_to_pay(invoice_name, outstanding=None, exclude_order_id=None):
-	"""Total due (principal + penalty) minus open Selcom reservations.
+	"""Total due (principal + penalty) minus a settlement already in progress.
 
 	Withholding invoices are not payable on mobile (desk clears WH).
 	"""
@@ -212,6 +291,7 @@ def payment_limits(invoice_name, outstanding=None):
 	breakdown = invoice_due_breakdown(invoice_name)
 	available = available_to_pay(invoice_name, exclude_order_id=None)
 	committed = open_selcom_committed_amount(invoice_name)
+	pending = pending_checkout_amount(invoice_name)
 	is_wh = cint(breakdown.get("outstanding_withholding")) and money(
 		breakdown.get("principal_outstanding")
 	) > 0
@@ -228,6 +308,7 @@ def payment_limits(invoice_name, outstanding=None):
 		"total_amount_due": breakdown["total_amount_due"],
 		"available_to_pay": available,
 		"open_payment_reserved": committed,
+		"pending_checkout_amount": pending,
 		"penalty_invoice": breakdown["penalty_invoice"],
 		# Mobile-facing: 0 while penalty SI still outstanding (desk tick ignored)
 		"penalty_paid": cint(breakdown.get("penalty_paid")),

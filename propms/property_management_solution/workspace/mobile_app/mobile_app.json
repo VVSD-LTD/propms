@@ -1,7 +1,7 @@
 {
  "charts": [],
- "content": "[{\"id\":\"maHdr001\",\"type\":\"header\",\"data\":{\"text\":\"<span class=\\\"h4\\\">Mobile App</span>\",\"col\":12}},{\"id\":\"maSetup001\",\"type\":\"card\",\"data\":{\"card_name\":\"Setup & Devices\",\"col\":4}},{\"id\":\"maSelcom002\",\"type\":\"card\",\"data\":{\"card_name\":\"Selcom Payments\",\"col\":4}},{\"id\":\"maAfri003\",\"type\":\"card\",\"data\":{\"card_name\":\"Afritrack & Meters\",\"col\":4}},{\"id\":\"maPos004\",\"type\":\"card\",\"data\":{\"card_name\":\"Mobile POS Services\",\"col\":4}},{\"id\":\"maAmen005\",\"type\":\"card\",\"data\":{\"card_name\":\"Amenities\",\"col\":4}},{\"id\":\"maAccess006\",\"type\":\"card\",\"data\":{\"card_name\":\"Access & ID Card\",\"col\":4}},{\"id\":\"maRes007\",\"type\":\"card\",\"data\":{\"card_name\":\"Resident Feedback & Safety\",\"col\":4}}]",
- "creation": "2026-10-19 09:31:03.061095",
+ "content": "[{\"id\":\"maHdr001\",\"type\":\"header\",\"data\":{\"text\":\"<span class=\\\"h4\\\">Mobile App</span>\",\"col\":12}},{\"id\":\"maSetup001\",\"type\":\"card\",\"data\":{\"card_name\":\"Setup & Devices\",\"col\":4}},{\"id\":\"maSelcom002\",\"type\":\"card\",\"data\":{\"card_name\":\"Selcom Payments\",\"col\":4}},{\"id\":\"maIm008\",\"type\":\"card\",\"data\":{\"card_name\":\"I&M Payments\",\"col\":4}},{\"id\":\"maAfri003\",\"type\":\"card\",\"data\":{\"card_name\":\"Afritrack & Meters\",\"col\":4}},{\"id\":\"maPos004\",\"type\":\"card\",\"data\":{\"card_name\":\"Mobile POS Services\",\"col\":4}},{\"id\":\"maAmen005\",\"type\":\"card\",\"data\":{\"card_name\":\"Amenities\",\"col\":4}},{\"id\":\"maAccess006\",\"type\":\"card\",\"data\":{\"card_name\":\"Access & ID Card\",\"col\":4}},{\"id\":\"maRes007\",\"type\":\"card\",\"data\":{\"card_name\":\"Resident Feedback & Safety\",\"col\":4}}]",
+ "creation": "2026-11-27 11:09:55.189036",
  "custom_blocks": [],
  "docstatus": 0,
  "doctype": "Workspace",
@@ -315,9 +315,38 @@
    "link_type": "DocType",
    "onboard": 0,
    "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "I&M Payments",
+   "link_count": 2,
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Card Break"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "IM Payment Settings",
+   "link_count": 0,
+   "link_to": "IM Payment Settings",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "IM Payment Transaction",
+   "link_count": 0,
+   "link_to": "IM Payment Transaction",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
   }
  ],
- "modified": "2026-11-02 10:15:24.265313",
+ "modified": "2026-12-07 17:59:51.120813",
  "modified_by": "Administrator",
  "module": "Property Management Solution",
  "name": "Mobile App",

@@ -15,6 +15,7 @@ import frappe
 from frappe import _
 from frappe.utils import flt, today, now, cint
 from propms.api.v1.payments.workflows import get_mobile_cart_pos_profile_name
+from propms.api.v1.imbank.checkout import paid_via_label
 
 
 def settle_sales_order_pos(txn, order_id, selcom_ref=None, amount=None, raw_payload=None):
@@ -119,7 +120,7 @@ def settle_sales_order_pos(txn, order_id, selcom_ref=None, amount=None, raw_payl
         existing_remarks = getattr(invoice, "remarks", None) or ""
         invoice.remarks = (
             f"{existing_remarks}\n{so_remarks}\n"
-            f"Paid via Selcom ({selcom_ref or order_id}) against Sales Order {so_name}."
+            f"Paid via {paid_via_label(txn)} ({selcom_ref or order_id}) against Sales Order {so_name}."
         ).strip()
 
         if invoice.name:

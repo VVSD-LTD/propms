@@ -9,7 +9,12 @@ from frappe.utils import add_days, cint, date_diff, get_datetime, getdate, now_d
 
 from propms.api.v1.amenities.doctypes import AMENITY_BOOKING_REQUEST, AMENITY_BOOKING_SERIES
 from propms.api.v1.amenities.list import _is_amenity_staff
-from propms.api.v1.amenities.overlap import find_conflicting_booking, is_time_on_step
+from propms.api.v1.amenities.overlap import (
+	booking_time_step,
+	find_conflicting_booking,
+	is_time_on_step,
+	time_step_error,
+)
 from propms.api.v1.amenities.request import fulfill_request_to_series_and_bookings
 from propms.api.v1.amenities.slots import _parse_time_str, optional_positive_days
 from propms.api.v1.gate_pass.gate_pass import _get_tenant_default_unit, _parse_request_payload
@@ -245,12 +250,9 @@ def _validate_series_inputs(amenity_doc, payload, is_staff=False):
 	if e_time <= s_time:
 		frappe.throw(_("End time must be after start time"), frappe.ValidationError)
 
-	step = max(
-		1,
-		cint(getattr(amenity_doc, "booking_time_step_mins", None) or amenity_doc.slot_duration_mins or 30),
-	)
+	step = booking_time_step(getattr(amenity_doc, "booking_time_step_mins", None))
 	if not is_time_on_step(s_time, step) or not is_time_on_step(e_time, step):
-		frappe.throw(_("Start and end times must align to {0}-minute steps").format(step), frappe.ValidationError)
+		frappe.throw(_(time_step_error(step)), frappe.ValidationError)
 
 	# Per-day hours are enforced per occurrence in _build_occurrence_plan
 	# (weekdays vs weekends may differ, e.g. Court).
@@ -323,12 +325,12 @@ def preview_recurring_amenity_booking(
 				return {"status": "error", "message": denied}
 
 		from propms.api.v1.amenities.lifecycle import (
-			reconcile_stale_open_amenity_requests,
+			reconcile_amenity_payment_holds,
 			reconcile_stale_pending_amenity_bookings,
 		)
 
 		reconcile_stale_pending_amenity_bookings()
-		reconcile_stale_open_amenity_requests()
+		reconcile_amenity_payment_holds()
 
 		weekdays, start_date, end_date, s_time, e_time = _validate_series_inputs(
 			amenity_doc, payload, is_staff=is_staff
@@ -439,12 +441,12 @@ def create_recurring_amenity_booking(
 				return {"status": "error", "message": denied}
 
 		from propms.api.v1.amenities.lifecycle import (
-			reconcile_stale_open_amenity_requests,
+			reconcile_amenity_payment_holds,
 			reconcile_stale_pending_amenity_bookings,
 		)
 
 		reconcile_stale_pending_amenity_bookings()
-		reconcile_stale_open_amenity_requests()
+		reconcile_amenity_payment_holds()
 
 		weekdays, start_date, end_date, s_time, e_time = _validate_series_inputs(
 			amenity_doc, payload, is_staff=is_staff

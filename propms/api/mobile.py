@@ -1215,7 +1215,11 @@ def quote_amenity_booking(
 
 @frappe.whitelist(methods=["POST"])
 def checkout_amenity_booking(
-    request_id=None, payment_method="MOBILE_MONEY", phone_number=None, amount=None
+    request_id=None,
+    payment_method="MOBILE_MONEY",
+    phone_number=None,
+    amount=None,
+    payment_provider=None,
 ):
     from propms.api.v1.amenities import checkout_amenity_booking as v1
     return v1(
@@ -1223,6 +1227,7 @@ def checkout_amenity_booking(
         payment_method=payment_method,
         phone_number=phone_number,
         amount=amount,
+        payment_provider=payment_provider,
     )
 
 
@@ -1839,13 +1844,16 @@ def change_ticket_status(ticket_id=None, status=None, reason=None, defect_found=
 
 # Selcom Payment Endpoints
 @frappe.whitelist(methods=["POST"])
-def initiate_payment(invoice_name=None, amount=None, payment_method="MOBILE_MONEY", phone_number=None):
+def initiate_payment(
+    invoice_name=None, amount=None, payment_method="MOBILE_MONEY", phone_number=None, payment_provider=None
+):
     from propms.api.v1.payments.services import initiate_payment as v1_initiate_payment
     return v1_initiate_payment(
         invoice_name=invoice_name,
         amount=amount,
         payment_method=payment_method,
         phone_number=phone_number,
+        payment_provider=payment_provider,
     )
 
 
@@ -1857,6 +1865,7 @@ def initiate_reference_payment(
     amount=None,
     payment_method="MOBILE_MONEY",
     phone_number=None,
+    payment_provider=None,
 ):
     from propms.api.v1.payments.services import initiate_reference_payment as v1_initiate_reference_payment
     return v1_initiate_reference_payment(
@@ -1866,6 +1875,7 @@ def initiate_reference_payment(
         amount=amount,
         payment_method=payment_method,
         phone_number=phone_number,
+        payment_provider=payment_provider,
     )
 
 

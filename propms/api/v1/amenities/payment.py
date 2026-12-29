@@ -257,150 +257,257 @@ def checkout_amenity_booking(
 	payment_method="MOBILE_MONEY",
 	phone_number=None,
 	amount=None,
+	payment_provider=None,
 ):
-	"""Start Selcom for an unpaid amenity booking request (pay-to-confirm)."""
+	"""Start or resume payment for an unpaid amenity booking request."""
 	try:
 		if frappe.session.user == "Guest":
 			frappe.throw(_("Authentication required"), frappe.AuthenticationError)
 
+		from propms.api.v1.amenities.hold import (
+			AmenityLockBusy,
+			advisory_lock,
+			apply_definitive_payment_failure,
+			booking_payment_payload,
+			ensure_hold_expires_at,
+			hold_is_valid,
+			latest_open_transaction,
+			lock_amenity_row,
+			mark_processing,
+			payment_outcome_unresolved,
+			resolve_provider_name,
+			resume_checkout_response,
+		)
+		from propms.api.v1.amenities.lifecycle import (
+			expire_open_request,
+			reconcile_processing_amenity_payments,
+		)
+		from propms.api.v1.amenities.overlap import find_conflicting_booking
 		from propms.api.v1.payments.checkout import start_selcom_checkout
 		from propms.api.v1.payments.workflows import WORKFLOW_AMENITY_POS
 		from propms.api.v1.water.water import _resolve_tenant_billing
 
+		form = getattr(frappe, "form_dict", None) or {}
 		payload = _parse_request_payload(
 			{
 				"request_id": request_id,
 				"payment_method": payment_method,
 				"phone_number": phone_number,
 				"amount": amount,
+				"payment_provider": payment_provider or form.get("payment_provider"),
 			}
 		)
 		rid = (payload.get("request_id") or "").strip()
 		if not rid or not frappe.db.exists(AMENITY_BOOKING_REQUEST, rid):
 			return {"status": "error", "message": _("Booking request not found")}
 
-		req = frappe.get_doc(AMENITY_BOOKING_REQUEST, rid)
-		current_user = frappe.session.user
-		is_staff = _is_amenity_staff(current_user)
-		if not is_staff and req.tenant != current_user:
-			frappe.throw(_("Not permitted"), frappe.PermissionError)
-
-		if req.status != "Open":
+		try:
+			req_lock = advisory_lock("amenity_checkout", rid, timeout=20)
+			req_lock.__enter__()
+		except AmenityLockBusy:
 			return {
 				"status": "error",
-				"message": _("Only Open requests can be paid (current: {0})").format(req.status),
-			}
-		if not cint(getattr(req, "require_payment", 0)):
-			return {"status": "error", "message": _("This booking does not require payment")}
-		if (req.payment_status or "") == "Paid":
-			return {"status": "error", "message": _("This booking is already paid")}
-
-		amenity_doc = frappe.get_doc("Amenity", req.amenity)
-		cfg_err = assert_amenity_ready_for_payment(amenity_doc)
-		if cfg_err:
-			return {"status": "error", "message": cfg_err}
-
-		fee_amount = flt(req.amount)
-		if fee_amount <= 0:
-			return {"status": "error", "message": _("Booking amount is missing on the request")}
-
-		pay_amount = (
-			flt(payload.get("amount")) if payload.get("amount") is not None else fee_amount
-		)
-		if abs(pay_amount - fee_amount) > 0.05:
-			return {
-				"status": "error",
-				"message": _("Payment amount must equal {0}").format(fee_amount),
+				"message": _("Payment for this reservation is already being started."),
 			}
 
-		billing = _resolve_tenant_billing(req.lease) or {}
-		customer = billing.get("customer")
-		if not customer and req.lease:
-			customer = frappe.db.get_value("Lease", req.lease, "customer") or frappe.db.get_value(
-				"Lease", req.lease, "lease_customer"
-			)
-		if not customer:
-			return {
-				"status": "error",
-				"message": _("Could not resolve billing customer for this lease"),
-			}
+		try:
+			req = frappe.get_doc(AMENITY_BOOKING_REQUEST, rid, for_update=True)
+			current_user = frappe.session.user
+			is_staff = _is_amenity_staff(current_user)
+			if not is_staff and req.tenant != current_user:
+				frappe.throw(_("Not permitted"), frappe.PermissionError)
 
-		item_code = get_amenity_payment_item_code()
-		req.db_set("payment_status", "Pending", update_modified=True)
-		frappe.db.commit()
+			reconcile_processing_amenity_payments(limit=20)
+			req.reload()
+			ensure_hold_expires_at(req)
 
-		extra = {
-			"amenity_purchase": True,
-			"payment_workflow": WORKFLOW_AMENITY_POS,
-			"amenity_booking_request": req.name,
-			"amenity": req.amenity,
-			"seater_label": req.seater_label,
-			"duration_hours": flt(req.duration_hours),
-			"lease": req.lease or billing.get("lease"),
-			"property": req.property_unit or billing.get("property"),
-			"customer": customer,
-			"company": billing.get("company"),
-			"cost_center": billing.get("cost_center"),
-			"fee_item": item_code,
-			"fee_amount": fee_amount,
-			"lines": [
-				{
-					"item_code": item_code,
-					"qty": 1,
-					"rate": fee_amount,
-					"amount": fee_amount,
+			if (req.payment_status or "") == "Paid":
+				return {"status": "error", "message": _("This booking is already paid")}
+			if cint(getattr(req, "requires_reconciliation", 0)):
+				return {
+					"status": "error",
+					"message": _(
+						"This payment needs staff review. Do not pay again for this reservation."
+					),
+					"request_id": req.name,
+					"requires_reconciliation": 1,
 				}
-			],
-		}
+			if req.status != "Open":
+				return {
+					"status": "error",
+					"message": _("Only Open requests can be paid (current: {0})").format(
+						req.status
+					),
+				}
+			if not cint(getattr(req, "require_payment", 0)):
+				return {"status": "error", "message": _("This booking does not require payment")}
 
-		result = start_selcom_checkout(
-			reference_doctype=AMENITY_BOOKING_REQUEST,
-			reference_name=req.name,
-			customer=customer,
-			amount=pay_amount,
-			currency=req.currency or "TZS",
-			payment_workflow=WORKFLOW_AMENITY_POS,
-			payment_method=(payload.get("payment_method") or "MOBILE_MONEY"),
-			phone_number=payload.get("phone_number"),
-			buyer_remarks=f"Amenity {req.amenity} {req.name}",
-			merchant_remarks="Viva Towers Amenity Booking",
-			extra_raw_request=extra,
-		)
+			open_txn = latest_open_transaction(req.name)
+			if not open_txn and payment_outcome_unresolved(req):
+				from propms.api.v1.amenities.hold import (
+					find_request_transactions,
+					imbank_still_payable,
+				)
 
-		if isinstance(result, dict) and result.get("status") == "error":
-			req.db_set("payment_status", "Failed", update_modified=True)
+				for row in find_request_transactions(req.name):
+					if imbank_still_payable(row):
+						open_txn = row
+						break
+			if open_txn:
+				resumed = resume_checkout_response(open_txn)
+				if resumed:
+					req.reload()
+					resumed.update(booking_payment_payload(req))
+					resumed["request_id"] = req.name
+					resumed["amount"] = flt(req.amount)
+					resumed["require_payment"] = 1
+					return resumed
+			if payment_outcome_unresolved(req):
+				return {
+					"status": "error",
+					"message": _(
+						"A payment for this reservation is still being confirmed. Please wait."
+					),
+					"request_id": req.name,
+				}
+
+			if not hold_is_valid(req):
+				expire_open_request(req.name, reason="Checkout refused: payment hold expired")
+				frappe.db.commit()
+				return {
+					"status": "error",
+					"message": _("This reservation hold has expired. Please book the slot again."),
+					"request_id": req.name,
+					"booking_status": "Expired",
+					"payment_status": req.payment_status,
+					"can_resume_payment": 0,
+					"can_retry_payment": 0,
+				}
+
+			lock_amenity_row(req.amenity)
+			conflict = find_conflicting_booking(
+				req.amenity,
+				req.booking_date,
+				req.start_time,
+				req.end_time,
+				0,
+				exclude_request=req.name,
+			)
+			if conflict:
+				return {
+					"status": "error",
+					"message": _("This slot is no longer exclusively reserved."),
+					"request_id": req.name,
+					"conflict_booking_id": conflict.name,
+				}
+
+			amenity_doc = frappe.get_doc("Amenity", req.amenity)
+			cfg_err = assert_amenity_ready_for_payment(amenity_doc)
+			if cfg_err:
+				return {"status": "error", "message": cfg_err}
+
+			fee_amount = flt(req.amount)
+			if fee_amount <= 0:
+				return {"status": "error", "message": _("Booking amount is missing on the request")}
+
+			pay_amount = (
+				flt(payload.get("amount")) if payload.get("amount") not in (None, "") else fee_amount
+			)
+			if abs(pay_amount - fee_amount) > 0.05:
+				return {
+					"status": "error",
+					"message": _("Payment amount must equal {0}").format(fee_amount),
+				}
+
+			billing = _resolve_tenant_billing(req.lease) or {}
+			customer = billing.get("customer")
+			if not customer and req.lease:
+				customer = frappe.db.get_value(
+					"Lease", req.lease, "customer"
+				) or frappe.db.get_value("Lease", req.lease, "lease_customer")
+			if not customer:
+				return {
+					"status": "error",
+					"message": _("Could not resolve billing customer for this lease"),
+				}
+
+			provider_name, method_name = resolve_provider_name(
+				payload.get("payment_provider"),
+				payload.get("payment_method") or "MOBILE_MONEY",
+			)
+			mark_processing(req, provider_name, method_name)
 			frappe.db.commit()
 
-		if isinstance(result, dict) and result.get("status") != "error":
-			order_id = result.get("order_id")
-			if order_id:
-				req.db_set("selcom_order_id", order_id, update_modified=False)
-				frappe.db.commit()
+			item_code = get_amenity_payment_item_code()
+			extra = {
+				"amenity_purchase": True,
+				"payment_workflow": WORKFLOW_AMENITY_POS,
+				"amenity_booking_request": req.name,
+				"amenity": req.amenity,
+				"seater_label": req.seater_label,
+				"duration_hours": flt(req.duration_hours),
+				"lease": req.lease or billing.get("lease"),
+				"property": req.property_unit or billing.get("property"),
+				"customer": customer,
+				"company": billing.get("company"),
+				"cost_center": billing.get("cost_center"),
+				"fee_item": item_code,
+				"fee_amount": fee_amount,
+				"lines": [
+					{
+						"item_code": item_code,
+						"qty": 1,
+						"rate": fee_amount,
+						"amount": fee_amount,
+					}
+				],
+			}
 
-		if isinstance(result, dict):
-			result["request_id"] = req.name
-			result["amount"] = fee_amount
-			result["require_payment"] = 1
-			result["payment_status"] = frappe.db.get_value(
-				AMENITY_BOOKING_REQUEST, req.name, "payment_status"
+			result = start_selcom_checkout(
+				reference_doctype=AMENITY_BOOKING_REQUEST,
+				reference_name=req.name,
+				customer=customer,
+				amount=fee_amount,
+				currency=req.currency or "TZS",
+				payment_workflow=WORKFLOW_AMENITY_POS,
+				payment_method=(payload.get("payment_method") or "MOBILE_MONEY"),
+				payment_provider=payload.get("payment_provider"),
+				phone_number=payload.get("phone_number"),
+				buyer_remarks=f"Amenity {req.amenity} {req.name}",
+				merchant_remarks="Viva Towers Amenity Booking",
+				extra_raw_request=extra,
 			)
-		return result
+
+			req.reload()
+			if isinstance(result, dict) and result.get("status") == "error":
+				created = latest_open_transaction(req.name)
+				if created:
+					# Order exists; a gateway error is not proof the payer cannot still pay.
+					pass
+				else:
+					apply_definitive_payment_failure(
+						req, reason=result.get("message") or "Checkout was rejected"
+					)
+				frappe.db.commit()
+				req.reload()
+
+			if isinstance(result, dict) and result.get("status") != "error":
+				order_id = result.get("order_id")
+				if order_id:
+					req.db_set("selcom_order_id", order_id, update_modified=False)
+					frappe.db.commit()
+					req.reload()
+
+			if isinstance(result, dict):
+				result["request_id"] = req.name
+				result["amount"] = fee_amount
+				result["require_payment"] = 1
+				result["payment_status"] = req.payment_status
+				result.update(booking_payment_payload(req))
+			return result
+		finally:
+			req_lock.__exit__(None, None, None)
 	except Exception as e:
 		frappe.log_error(frappe.get_traceback(), "checkout_amenity_booking")
-		try:
-			rid = (request_id or "").strip()
-			if not rid:
-				payload = _parse_request_payload({"request_id": request_id})
-				rid = (payload.get("request_id") or "").strip()
-			if rid and frappe.db.exists(AMENITY_BOOKING_REQUEST, rid):
-				frappe.db.set_value(
-					AMENITY_BOOKING_REQUEST,
-					rid,
-					"payment_status",
-					"Failed",
-					update_modified=True,
-				)
-				frappe.db.commit()
-		except Exception:
-			pass
 		return {"status": "error", "message": str(e)}
+
